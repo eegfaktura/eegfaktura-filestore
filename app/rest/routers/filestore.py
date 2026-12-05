@@ -80,7 +80,7 @@ async def download_file(file_id: uuid.UUID, claims: Claims = Depends(get_claims)
     claims.assert_tenant(file.tenant)
 
     attributes = {attribute.key: attribute.value for attribute in file.file_attributes}
-    if attributes.get("file_extension") is None:
+    if attributes.get("file_extension") is None or attributes.get("media_type") is None:
         raise HTTPException(status_code=404, detail="File not found")
 
     storage_id, container_id = file.file_container.storage_id, file.file_container_id

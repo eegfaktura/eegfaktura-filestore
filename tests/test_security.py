@@ -10,6 +10,7 @@ import time
 import uuid
 
 import jwt
+import sqlalchemy
 
 import app.auth
 from app.config import settings
@@ -98,6 +99,22 @@ def test_download_of_an_unknown_or_missing_file_is_404(client):
     for unknown in (str(uuid.uuid4()), file_id):  # no row; a row whose file is gone from disk
         r = client.get(f"/filestore/{unknown}", headers=auth([tenant]))
         assert (r.status_code, r.json()) == (404, {"detail": "File not found"})
+
+
+def test_download_of_a_file_without_media_type_is_404(client):
+    # a row without its media_type attribute (not written by this service, but possible in old data) answered 500
+    tenant = new_tenant()
+    file_id = upload(client, tenant, auth([tenant])).json()["id"]
+    engine = sqlalchemy.create_engine(settings.DB_DSN)
+    try:
+        with engine.begin() as connection:
+            connection.execute(sqlalchemy.text("DELETE FROM filestore.file_attributes"
+                                               " WHERE file_id = :id AND key = 'media_type'"), {"id": file_id})
+    finally:
+        engine.dispose()
+
+    r = client.get(f"/filestore/{file_id}", headers=auth([tenant]))
+    assert (r.status_code, r.json()) == (404, {"detail": "File not found"})
 
 
 def test_tenant_in_path_case_insensitive(client):
