@@ -45,6 +45,9 @@ this changelog highlights the changes relevant for overview and operations.
 - **GraphQL mutation `readFile`** (261205-mm1-8): a debug leftover that read an uploaded file and returned its name and
   content type; no component calls it.
 
+### Security
+- security relevant — image contents reduced (tracking filestore 261205-mm5)
+
 ## [1.2.0] – 2026-11-06
 
 ### Security
