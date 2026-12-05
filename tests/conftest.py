@@ -89,7 +89,9 @@ def add_file(client, tenant, attributes=None, filename="x.pdf", query=ADD_FILE, 
 def uploaded(client):
     """Upload one file of a fresh tenant; returns the tenant and the file's id."""
     tenant = new_tenant()
-    return tenant, upload(client, tenant, auth([tenant])).json()["id"]
+    r = upload(client, tenant, auth([tenant]))
+    assert r.status_code == 200, r.text
+    return tenant, r.json()["id"]
 
 
 def file_rows(client, tenant):
