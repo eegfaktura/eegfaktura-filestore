@@ -16,6 +16,28 @@ this changelog highlights the changes relevant for overview and operations.
   only change is the CHANGELOG, such as the release PR, skip the image build and the checks (PR checks, security
   scan, Snyk Code; the weekly schedules still run). Tag pushes still build. A release promotes
   the image of the last commit before the release PR; it has the same content.
+- **Upload checks the length of the file name** (code-quality review 2026-12, 261205-mm1-2): a file name whose stem
+  or extension does not fit its column (name up to 128 characters, stem and extension up to 512 each) is refused
+  before anything is written. REST answers `400` with `Invalid name: up to 128 characters` or `Invalid file name:
+  name and extension up to 512 characters each` instead of a `500` from the database; GraphQL `addFile` returns an
+  `AddFileError` with the same text instead of an error entry.
+- **Download: one 404 text** (261205-mm1-3): every `404` of `GET /filestore/{file_id}` says `File not found` (before
+  `File not found 1` to `8`). The file is read with one query instead of three; status codes are unchanged.
+- **GraphQL `file`, `invoice`, `contract` with an unknown id** (261205-mm1-4): still `null` with an entry in `errors`,
+  now with the message `404: File not found` (before `No row was found when one was required`), and logged at warn
+  without a stack trace instead of at error.
+- **Code quality, no change for clients** (261205-mm1-1, -5, -6, -9, -10, -11, -12, -13, -14, -15): one upload
+  function for REST and GraphQL; uploads are copied to disk in chunks instead of being read into memory whole; every
+  setting is read by pydantic only, so an empty value (e.g. `HTTP_PORT=""`) means the default instead of stopping the
+  start, and the key file is read from `JWT_KEY_FILE` or, as before, `JWT_PUBLIC_KEY_FILE`; simpler session helper;
+  `assert_tenant` returns the checked stem; unused model helpers, a type annotation and the typo in the name of the
+  `GET /filestore/` handler fixed (its OpenAPI operationId follows); the local `docker-compose.yml` starts as the
+  README describes (development key mounted, `JWT_KEY_FILE` set, broken `POSTGRES_INITDB_ARGS` line removed);
+  tests share their helpers and no longer patch PyJWT internals.
+
+### Removed
+- **GraphQL mutation `readFile`** (261205-mm1-8): a debug leftover that read an uploaded file and returned its name and
+  content type; no component calls it.
 
 ## [1.2.0] – 2026-11-06
 
