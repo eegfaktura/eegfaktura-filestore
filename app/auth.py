@@ -96,14 +96,16 @@ class Claims(BaseModel):
         # (see api/middleware/tokenVerifier.go). Case-sensitive, like the backend.
         return "superuser" in self.roles
 
-    def assert_tenant(self, tenant: str) -> None:
+    def assert_tenant(self, tenant: str) -> str:
+        """Refuse (403) unless the token grants the tenant's stem; returns the stem, in the given case
+        (the form files are stored under)."""
         wanted = base_tenant(tenant).upper()
         # the request's log context (app.access_log): the checked stem as tenant.id, or "refused";
         # record_tenant_check keeps only a value that passes the tenant.id rule (a superuser's argument
         # is not checked against the token).
         if self.is_superuser():
             record_tenant_check(wanted, True)
-            return
+            return base_tenant(tenant)
         allowed = {base_tenant(t).upper() for t in self.tenants}
         record_tenant_check(wanted, wanted in allowed)
         if wanted not in allowed:
@@ -111,6 +113,7 @@ class Claims(BaseModel):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Tenant not allowed",
             )
+        return base_tenant(tenant)
 
 
 def get_claims(

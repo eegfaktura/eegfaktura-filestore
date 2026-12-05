@@ -212,3 +212,12 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
 
     assert gql(client, auth([tenant]), list_query, {"t": tenant}).json()["data"]["files"] == rows_before
     assert set(os.listdir(settings.FILESTORE_TEMP_DIR)) == tmp_before
+
+
+def test_assert_tenant_returns_the_stem_in_the_given_case():
+    # the stem is what files are stored under; its case is kept as given (the check itself ignores case)
+    claims = app.auth.Claims(tenant=["GC123456-001"])
+    assert claims.assert_tenant("gc123456-002") == "gc123456"
+    assert claims.assert_tenant("GC123456") == "GC123456"
+    superuser = app.auth.Claims(tenant=[], realm_access={"roles": ["superuser"]})
+    assert superuser.assert_tenant("Rc100100-003") == "Rc100100"

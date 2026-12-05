@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import contains_eager, selectinload
 from starlette.responses import JSONResponse
 
-from app.auth import Claims, get_claims, base_tenant
+from app.auth import Claims, get_claims
 from app.config import settings
 from app.db.session import get_session
 from app.dependencies import get_file_download_uri
@@ -122,8 +122,7 @@ async def add_user_file(file: UploadFile, file_category: FileCategoryEnum, tenan
                         user_id: uuid.UUID,
                         claims: Claims = Depends(get_claims)) -> FileUploadResponse:
     """ Add file """
-    claims.assert_tenant(tenant)
-    tenant = base_tenant(tenant)
+    tenant = claims.assert_tenant(tenant)
     file_category = file_category.value
 
     try:
