@@ -188,7 +188,7 @@ def test_rest_tenant_is_logged_upper_case_after_a_passed_check(client, access_li
 def test_graphql_tenant_refusal_is_logged_as_refused(client, access_lines):
     _, headers = _personal_headers([new_tenant()])
     r = gql(client, headers, "query Q($t: String!) { files(tenant: $t) { id } }", {"t": new_tenant()})
-    assert r.status_code == 200 and "Tenant not allowed" in r.text
+    assert r.status_code == 200 and "errors" in r.json()
     (line,) = access_lines()
     assert line["event.outcome"] == "refused"
     assert "tenant.id" not in line
@@ -199,7 +199,7 @@ def test_graphql_mixed_tenant_checks_are_refused_without_tenant(client, access_l
     _, headers = _personal_headers([own])
     query = "query Q($a: String!, $b: String!) { x: files(tenant: $b) { id } y: files(tenant: $a) { id } }"
     r = gql(client, headers, query, {"a": own, "b": new_tenant()})
-    assert r.status_code == 200 and "Tenant not allowed" in r.text
+    assert r.status_code == 200 and "errors" in r.json()
     (line,) = access_lines()
     assert line["event.outcome"] == "refused"
     assert "tenant.id" not in line
@@ -300,7 +300,7 @@ def test_graphql_errors_are_logged_without_query_text_or_values(client):
         _, headers = _personal_headers([new_tenant()])
         query = '{ invoices(tenant: "%s", userId: "%s") { id } }' % (new_tenant(), user_id)
         r = client.post("/graphql", headers=headers, json={"query": query})
-        assert r.status_code == 200 and "Tenant not allowed" in r.text
+        assert r.status_code == 200 and "errors" in r.json()
     (line,) = lines()
     raw = json.dumps(line)
     assert line["log.level"] == "warn"

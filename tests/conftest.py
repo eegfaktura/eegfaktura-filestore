@@ -10,9 +10,11 @@ import shutil
 import tempfile
 import time
 import uuid
+import zlib
 
 import jwt
 import pytest
+import sqlalchemy
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -103,6 +105,37 @@ def stored_file(file_id):
         if file_id in names:
             return os.path.join(d, file_id)
     return None
+
+
+def delete_tenant(tenant):
+    """Remove everything of a tenant: its files on disk, then its rows (attributes, files, containers, storages)."""
+    engine = sqlalchemy.create_engine(settings.DB_DSN)
+    try:
+        with engine.begin() as connection:
+            ids = connection.execute(sqlalchemy.text("SELECT id FROM filestore.files WHERE tenant = :t"),
+                                     {"t": tenant}).scalars()
+            for file_id in map(str, ids):
+                path = stored_file(file_id)
+                if path:
+                    os.remove(path)
+            for statement in ("DELETE FROM filestore.file_attributes WHERE file_id IN"
+                              " (SELECT id FROM filestore.files WHERE tenant = :t)",
+                              "DELETE FROM filestore.files WHERE tenant = :t",
+                              "DELETE FROM filestore.file_containers WHERE tenant = :t",
+                              "DELETE FROM filestore.storages WHERE tenant = :t"):
+                connection.execute(sqlalchemy.text(statement), {"t": tenant})
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def gea_stem(request):
+    """A GEA stem (GCxxxxxx) that is the same on every run of the test, so its rows are cleaned up before
+    and after (a random stem from 10^6 would collide with leftovers of earlier runs now and then)."""
+    stem = f"GC{zlib.crc32(request.node.name.encode()) % 10 ** 6:06d}"
+    delete_tenant(stem)
+    yield stem
+    delete_tenant(stem)
 
 
 @pytest.fixture
