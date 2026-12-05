@@ -15,10 +15,10 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 import logging
+import os
 import typing
 import uuid
 
-import app.dependencies
 from app.file_metadata import allowed_media_types, allowed_file_categories
 from fastapi import HTTPException, UploadFile
 from sqlalchemy import select, delete
@@ -245,8 +245,7 @@ async def delete_file(info, id: uuid.UUID):
     # Delete file from Filesystem. The row is gone already: a file that is missing on disk counts as deleted and is
     # logged (ids only); any other error (e.g. no permission) is still reported to the client
     try:
-        app.dependencies.delete_file(
-            f"{settings.FILESTORE_LOCAL_BASE_DIR}/{storage.id}/{file.file_container_id}/{file.id}")
+        os.remove(f"{settings.FILESTORE_LOCAL_BASE_DIR}/{storage.id}/{file.file_container_id}/{file.id}")
     except FileNotFoundError as e:
         logger.warning("deleteFile: file %s (storage %s, container %s) not removed from disk: %s",
                        file.id, storage.id, file.file_container_id, type(e).__name__)

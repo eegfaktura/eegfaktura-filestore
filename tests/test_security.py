@@ -72,6 +72,16 @@ def test_upload_and_download_own_tenant(client):
     assert r.headers["content-type"] == "application/pdf"
 
 
+def test_a_file_larger_than_one_chunk_is_stored_whole(client):
+    tenant = new_tenant()
+    content = PDF + os.urandom(2 * 1024 * 1024 + 123)  # the upload is copied in chunks of 1 MiB
+    r = client.post(f"/filestore/upload/contract/{tenant}/{uuid.uuid4()}", headers=auth([tenant]),
+                    files={"file": ("gross.pdf", content, "application/pdf")})
+    assert r.status_code == 200, r.text
+
+    assert client.get(f"/filestore/{r.json()['id']}", headers=auth([tenant])).content == content
+
+
 def test_download_of_an_unknown_or_missing_file_is_404(client):
     tenant = new_tenant()
     file_id = upload(client, tenant, auth([tenant])).json()["id"]

@@ -47,18 +47,10 @@ async def upload_file(source_file_object: UploadFile, target_file_name: str):
             errno.ENOENT, os.strerror(errno.ENOENT), path
         )
 
+    # in chunks: an upload is not held in memory as a whole
     async with aiofiles.open(target_file_name, "wb") as target_file:
-        content = await source_file_object.read()
-        await target_file.write(content)
-
-
-def delete_file(file_name: str):
-    if not os.path.isfile(file_name):
-        raise FileNotFoundError(
-            errno.ENOENT, os.strerror(errno.ENOENT), file_name
-        )
-
-    os.remove(file_name)
+        while chunk := await source_file_object.read(1024 * 1024):
+            await target_file.write(chunk)
 
 
 def discard_files(*file_names: str):
@@ -68,19 +60,9 @@ def discard_files(*file_names: str):
             os.remove(file_name)
 
 
-def move_file(file_source_name: str, file_target_name: str, overwrite: bool = True):
+def move_file(file_source_name: str, file_target_name: str):
 
     target_path = os.path.dirname(file_target_name)
-
-    if not os.path.isfile(file_source_name):
-        raise FileNotFoundError(
-            errno.ENOENT, os.strerror(errno.ENOENT), file_source_name
-        )
-
-    if not overwrite and os.path.isfile(file_target_name):
-        raise FileExistsError(
-            errno.EEXIST, os.strerror(errno.EEXIST), file_target_name
-        )
 
     if not os.path.isdir(target_path):
         # 0o750: the service runs as non-root since 1.0.4 and must be able to enter the directories it
