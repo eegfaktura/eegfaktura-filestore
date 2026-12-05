@@ -15,7 +15,6 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 import logging
-import os.path
 import typing
 import uuid
 
@@ -23,17 +22,17 @@ import app.dependencies
 from app.file_metadata import allowed_media_types, allowed_file_categories
 from fastapi import UploadFile
 from sqlalchemy import select, delete
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import load_only, selectinload, contains_eager
 
 from app.auth import base_tenant
 from app.config import settings
 
 from app.db.session import get_session
-from app.dependencies import upload_file, move_file, get_absolute_url, discard_files
+from app.dependencies import get_absolute_url
 from app.graphql.scalars.attribute_scalar import AttributeInput
 from app.models import file_container_model, file_category_model, file_model, file_attribute_model, storage_model
 from app.graphql.scalars.file_scalar import File, AddFile, AddFileError, DeleteFile, DeleteFileError
+from app.upload import store_file
 
 logger = logging.getLogger(__name__)
 
@@ -179,98 +178,9 @@ async def add_file(info, file: UploadFile, name: str, file_category: str, tenant
                 return AddFileError(message=f"Duplicate Attribute \"{attribute.key}\"")
             keys.add(attribute.key)
 
-        async with get_session() as s:
-            sql_file_category = select(file_category_model.FileCategory) \
-                .filter(file_category_model.FileCategory.name == file_category)
-            db_file_category = (await s.execute(sql_file_category)).scalars().first()
-
-            if db_file_category is None:
-                db_file_category = file_category_model.FileCategory(name=file_category)
-                s.add(db_file_category)
-                await s.flush()
-
-            file_category_id = db_file_category.id
-
-            sql_file_container = select(file_container_model.FileContainer).options(
-                selectinload(file_container_model.FileContainer.storage)) \
-                .filter(file_category_id == file_container_model.FileContainer.file_category_id) \
-                .filter(tenant == file_container_model.FileContainer.tenant)
-            db_file_container = (await s.execute(sql_file_container)).scalars().first()
-
-            if db_file_container is not None:
-                db_storage = db_file_container.storage
-            else:
-                db_storage = None
-
-            if db_storage is None:
-                # One storage per tenant: reuse it for a new category, create it on the first upload
-                # of this (already asserted) tenant
-                db_storage = (await s.execute(select(storage_model.Storage)
-                                              .filter(storage_model.Storage.tenant == tenant)
-                                              .order_by(storage_model.Storage.id))).scalars().first()
-            if db_storage is None:
-                db_storage = storage_model.Storage(name=f"Community {tenant} default storage", tenant=tenant)
-                s.add(db_storage)
-                await s.flush()
-
-            str_storage_id = str(db_storage.id)
-
-            if db_file_container is None:
-                db_file_container = file_container_model.FileContainer(
-                    name=f"Community {tenant} default {file_category} container", tenant=tenant,
-                    file_category=db_file_category,
-                    storage=db_storage)
-                s.add(db_file_container)
-                await s.flush()
-
-            str_container_id = str(db_file_container.id)
-
-            db_file = file_model.File(tenant=tenant,
-                                      user_id=user_id,
-                                      name=name,
-                                      file_container=db_file_container)
-
-            s.add(db_file)
-            await s.flush()
-
-            tmpfilename = f"{settings.FILESTORE_TEMP_DIR}/{str(db_file.id)}"
-            targetfile = f"{settings.FILESTORE_LOCAL_BASE_DIR}/{str_storage_id}/{str_container_id}/{str(db_file.id)}"
-            # the attribute rows of this file, also returned in the result
-            db_attributes = []
-
-            def add_attribute(key: str, value: str):
-                db_attribute = file_attribute_model.FileAttribute(file=db_file, key=key, value=value)
-                s.add(db_attribute)
-                db_attributes.append(db_attribute)
-
-            try:
-                await upload_file(file, tmpfilename)
-
-                add_attribute("orig_file_name", os.path.splitext(file.filename)[0])
-                add_attribute("file_extension", os.path.splitext(file.filename)[1][1:])
-                add_attribute("media_type", file.content_type)
-
-                # Add extra attributes if set (the forbidden keys are rejected above)
-                if attributes is not None:
-                    for attribute in attributes:
-                        add_attribute(attribute.key, attribute.value)
-
-                move_file(tmpfilename, targetfile)
-
-                add_attribute("file_bytes", str(os.path.getsize(targetfile)))
-
-            except BaseException:
-                # Nothing is committed yet: leave nothing on disk
-                discard_files(tmpfilename, targetfile)
-                raise
-            try:
-                await s.commit()
-            except DBAPIError as e:
-                # The database refused the rows (the connection is still valid), so no row refers to the file. A lost
-                # connection or any other failure here may still have committed: the file then stays, an orphan at worst
-                if not e.connection_invalidated:
-                    discard_files(tmpfilename, targetfile)
-                raise
+        # the extra attributes (the forbidden keys are rejected above)
+        db_file, db_attributes = await store_file(file, tenant, file_category, name, user_id,
+                                                  [(a.key, a.value) for a in attributes or []])
 
         return AddFile(id=db_file.id,
                        user_id=db_file.user_id,

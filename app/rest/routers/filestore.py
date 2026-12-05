@@ -23,18 +23,13 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import selectinload
 from starlette.responses import JSONResponse
 
 from app.auth import Claims, get_claims, base_tenant
 from app.config import settings
-from app.db.session import get_session
-from app.dependencies import get_file_download_metadata, upload_file, move_file, get_file_download_uri, \
-    discard_files
+from app.dependencies import get_file_download_metadata, get_file_download_uri
 from app.file_metadata import allowed_media_types
-from app.models import file_category_model, file_container_model, storage_model, file_model, file_attribute_model
+from app.upload import store_file
 
 from app.rest.models.default import ErrorMessage
 from app.rest.models.file_model import FileCategoryEnum, FileUploadResponse
@@ -154,89 +149,7 @@ async def add_user_file(file: UploadFile, file_category: FileCategoryEnum, tenan
 
         name = os.path.splitext(file.filename)[0]
 
-        async with get_session() as s:
-            sql_file_category = select(file_category_model.FileCategory).filter(
-                file_category_model.FileCategory.name == file_category)
-            db_file_category = (await s.execute(sql_file_category)).scalars().first()
-
-            if db_file_category is None:
-                db_file_category = file_category_model.FileCategory(name=file_category)
-                s.add(db_file_category)
-                await s.flush()
-
-            file_category_id = db_file_category.id
-
-            sql_file_container = select(file_container_model.FileContainer).options(
-                selectinload(file_container_model.FileContainer.storage)) \
-                .filter(file_category_id == file_container_model.FileContainer.file_category_id) \
-                .filter(tenant == file_container_model.FileContainer.tenant)
-            db_file_container = (await s.execute(sql_file_container)).scalars().first()
-
-            if db_file_container is not None:
-                db_storage = db_file_container.storage
-            else:
-                db_storage = None
-
-            if db_storage is None:
-                # One storage per tenant: reuse it for a new category, create it on the first upload
-                # of this (already asserted) tenant
-                db_storage = (await s.execute(select(storage_model.Storage)
-                                              .filter(storage_model.Storage.tenant == tenant)
-                                              .order_by(storage_model.Storage.id))).scalars().first()
-            if db_storage is None:
-                db_storage = storage_model.Storage(name=f"Community {tenant} default storage",
-                                                   tenant=tenant)
-                s.add(db_storage)
-                await s.flush()
-
-            str_storage_id = str(db_storage.id)
-
-            if db_file_container is None:
-                db_file_container = file_container_model.FileContainer(
-                    name=f"Community {tenant} default {file_category} container", tenant=tenant,
-                    file_category=db_file_category,
-                    storage=db_storage)
-                s.add(db_file_container)
-                await s.flush()
-
-            str_container_id = str(db_file_container.id)
-
-            db_file = file_model.File(tenant=tenant,
-                                      user_id=user_id,
-                                      name=name,
-                                      file_container=db_file_container)
-
-            s.add(db_file)
-            await s.flush()
-
-            tmpfilename = f"{settings.FILESTORE_TEMP_DIR}/{str(db_file.id)}"
-            targetfile = f"{settings.FILESTORE_LOCAL_BASE_DIR}/{str_storage_id}/{str_container_id}/{str(db_file.id)}"
-            try:
-                await upload_file(file, tmpfilename)
-
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="orig_file_name",
-                                                         value=os.path.splitext(file.filename)[0]))
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="file_extension",
-                                                         value=os.path.splitext(file.filename)[1][1:]))
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="media_type", value=file.content_type))
-
-                move_file(tmpfilename, targetfile)
-
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="file_bytes",
-                                                         value=str(os.path.getsize(targetfile))))
-
-            except BaseException:
-                # Nothing is committed yet: leave nothing on disk
-                discard_files(tmpfilename, targetfile)
-                raise
-            try:
-                await s.commit()
-            except DBAPIError as e:
-                # The database refused the rows (the connection is still valid), so no row refers to the file. A lost
-                # connection or any other failure here may still have committed: the file then stays, an orphan at worst
-                if not e.connection_invalidated:
-                    discard_files(tmpfilename, targetfile)
-                raise
+        db_file, _ = await store_file(file, tenant, file_category, name, user_id)
 
         file_dict = db_file.as_dict()
         file_dict["file_category"] = file_category
