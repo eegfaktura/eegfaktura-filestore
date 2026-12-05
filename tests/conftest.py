@@ -35,10 +35,12 @@ from app.app import create_app  # noqa: E402
 from app.config import settings  # noqa: E402
 
 # Helpers shared by several test modules; a test module imports them from here, not from another test module.
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PDF = b"%PDF-1.4\n% filestore test\n"
 ADD_FILE = ("mutation($file: Upload!, $t: String!, $a: [AttributeInput!]) {"
             " addFile(file: $file, name: \"x\", fileCategory: \"contract\", tenant: $t, attributes: $a) {"
             " __typename ... on AddFileError { message } } }")
+LIST_FILES = "query($t: String!) { files(tenant: $t) { id } }"
 DELETE_FILE = ("mutation($id: UUID!) { deleteFile(fileId: $id) {"
                " __typename ... on DeleteFile { id } ... on DeleteFileError { message } } }")
 
@@ -80,6 +82,20 @@ def add_file(client, tenant, attributes=None, filename="x.pdf", query=ADD_FILE, 
               "map": json.dumps({"0": ["variables.file"]})},
         files={"0": (filename, PDF, "application/pdf")},
     )
+
+
+def uploaded(client):
+    """Upload one file of a fresh tenant; returns the tenant and the file's id."""
+    tenant = new_tenant()
+    return tenant, upload(client, tenant, auth([tenant])).json()["id"]
+
+
+def file_rows(client, tenant):
+    return gql(client, auth([tenant]), LIST_FILES, {"t": tenant}).json()["data"]["files"]
+
+
+def files_on_disk():
+    return {os.path.join(d, f) for d, _, names in os.walk(settings.FILESTORE_LOCAL_BASE_DIR) for f in names}
 
 
 def stored_file(file_id):

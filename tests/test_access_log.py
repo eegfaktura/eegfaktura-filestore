@@ -32,7 +32,7 @@ import app.health
 from app.access_log import _request_id, _trace_ids
 from app.config import settings
 from app.logging_config import JsonFormatter
-from tests.conftest import DELETE_FILE, add_file, auth, make_token, new_tenant, stored_file, upload
+from tests.conftest import DELETE_FILE, add_file, auth, gql, make_token, new_tenant, stored_file, uploaded
 
 # The contract of the access line, written out: widening the module's field lists must fail here.
 ACCESS_FIELDS = {
@@ -185,13 +185,9 @@ def test_rest_tenant_is_logged_upper_case_after_a_passed_check(client, access_li
     assert line["event.outcome"] == "failure"
 
 
-def _graphql(client, headers, query, variables):
-    return client.post("/graphql", headers=headers, json={"query": query, "variables": variables})
-
-
 def test_graphql_tenant_refusal_is_logged_as_refused(client, access_lines):
     _, headers = _personal_headers([new_tenant()])
-    r = _graphql(client, headers, "query Q($t: String!) { files(tenant: $t) { id } }", {"t": new_tenant()})
+    r = gql(client, headers, "query Q($t: String!) { files(tenant: $t) { id } }", {"t": new_tenant()})
     assert r.status_code == 200 and "Tenant not allowed" in r.text
     (line,) = access_lines()
     assert line["event.outcome"] == "refused"
@@ -202,7 +198,7 @@ def test_graphql_mixed_tenant_checks_are_refused_without_tenant(client, access_l
     own = new_tenant()
     _, headers = _personal_headers([own])
     query = "query Q($a: String!, $b: String!) { x: files(tenant: $b) { id } y: files(tenant: $a) { id } }"
-    r = _graphql(client, headers, query, {"a": own, "b": new_tenant()})
+    r = gql(client, headers, query, {"a": own, "b": new_tenant()})
     assert r.status_code == 200 and "Tenant not allowed" in r.text
     (line,) = access_lines()
     assert line["event.outcome"] == "refused"
@@ -231,7 +227,7 @@ def test_the_context_survives_an_unhandled_error_for_the_traceback_line():
 def test_graphql_tenant_id_is_the_checked_stem_not_the_raw_argument(client, access_lines):
     tenant = new_tenant()
     _, headers = _personal_headers([tenant])
-    r = _graphql(client, headers, "query Q($t: String!) { files(tenant: $t) { id } }",
+    r = gql(client, headers, "query Q($t: String!) { files(tenant: $t) { id } }",
                  {"t": f"{tenant}-max.muster@example.com"})
     assert r.status_code == 200 and "errors" not in r.json()
     (line,) = access_lines()
@@ -256,7 +252,7 @@ def test_gea_sub_tenant_and_its_stored_files_are_one_tenant(client, access_lines
     file_id = client.post(f"/filestore/upload/contract/{stem}-003/{uuid.uuid4()}", headers=headers,
                           files={"file": ("v.pdf", b"%PDF-1.4", "application/pdf")}).json()["id"]
     query = "query Q($t: String!, $id: UUID!) { a: files(tenant: $t) { id } b: file(id: $id) { id } }"
-    r = _graphql(client, headers, query, {"t": f"{stem}-003", "id": file_id})
+    r = gql(client, headers, query, {"t": f"{stem}-003", "id": file_id})
     assert r.status_code == 200 and "errors" not in r.json()
     lines = access_lines()
     assert [line["tenant.id"] for line in lines] == [stem, stem]
@@ -265,9 +261,9 @@ def test_gea_sub_tenant_and_its_stored_files_are_one_tenant(client, access_lines
 def test_superuser_tenant_is_logged_only_when_tenant_shaped(client, access_lines):
     _, headers = _personal_headers([new_tenant()], realm_access={"roles": ["superuser"]})
     query = "query Q($t: String!) { files(tenant: $t) { id } }"
-    _graphql(client, headers, query, {"t": "rc100181-003"})
-    _graphql(client, headers, query, {"t": "max.muster@example.com"})
-    _graphql(client, headers, query, {"t": "gc123456-001"})
+    gql(client, headers, query, {"t": "rc100181-003"})
+    gql(client, headers, query, {"t": "max.muster@example.com"})
+    gql(client, headers, query, {"t": "gc123456-001"})
     first, second, gea = access_lines()
     assert first["tenant.id"] == "RC100181"
     assert "tenant.id" not in second and second["event.outcome"] == "success"
@@ -321,17 +317,12 @@ def request_lines():
         yield lambda logger: [d for d in lines() if d["log.logger"] == logger]
 
 
-def _uploaded(client):
-    tenant = new_tenant()
-    return tenant, upload(client, tenant, auth([tenant])).json()["id"]
-
-
 def _with_request_id(tenants):
     return {**auth(tenants), "X-Request-Id": "req-lines"}
 
 
 def test_rest_application_line_has_request_and_tenant(client, request_lines):
-    tenant, file_id = _uploaded(client)
+    tenant, file_id = uploaded(client)
     os.remove(stored_file(file_id))
 
     assert client.get(f"/filestore/{file_id}", headers=_with_request_id([tenant])).status_code == 404
@@ -345,7 +336,7 @@ def test_rest_application_line_has_request_and_tenant(client, request_lines):
 
 
 def test_graphql_application_line_has_request_and_tenant(client, request_lines):
-    tenant, file_id = _uploaded(client)
+    tenant, file_id = uploaded(client)
     os.remove(stored_file(file_id))
 
     r = client.post("/graphql", headers=_with_request_id([tenant]),
@@ -358,7 +349,7 @@ def test_graphql_application_line_has_request_and_tenant(client, request_lines):
 
 
 def test_graphql_error_line_after_a_passed_check_has_request_and_tenant(client, request_lines, no_name_limits):
-    tenant, _ = _uploaded(client)
+    tenant, _ = uploaded(client)
     # the extension fails at the commit (length checks lifted): an unexpected error
 
     r = add_file(client, tenant, filename="x." + "p" * 600)

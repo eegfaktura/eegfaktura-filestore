@@ -39,9 +39,7 @@ from app.db import session as db_session
 from app.config import Settings
 from app.logging_config import (JsonFormatter, TextFormatter, configure_logging, dict_config, log_context,
                                 log_service_start, parse_format, parse_level)
-from tests.conftest import auth, new_tenant
-
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from tests.conftest import REPO, auth, new_tenant
 
 
 def _record(level=logging.INFO, msg="hello %s", args=("world",), exc_info=None, **extra):
