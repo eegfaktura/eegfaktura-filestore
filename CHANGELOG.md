@@ -37,6 +37,7 @@ this changelog highlights the changes relevant for overview and operations.
   tests share their helpers and no longer patch PyJWT internals.
 
 ### Fixed
+- **`entrypoint.sh` keeps LF line endings on Windows checkouts** (pre-existing): new `.gitattributes` (`*.sh text eol=lf`); before, a local `docker compose build` from a CRLF checkout produced an image whose entrypoint did not start.
 - **Download of a file without `media_type`** (pre-existing, found in the review of 261205-mm1-3): a file row with a
   file extension but no `media_type` attribute answered `500` (KeyError); it now answers `404` like a file whose
   extension is missing.
@@ -44,6 +45,9 @@ this changelog highlights the changes relevant for overview and operations.
 ### Removed
 - **GraphQL mutation `readFile`** (261205-mm1-8): a debug leftover that read an uploaded file and returned its name and
   content type; no component calls it.
+
+### Security
+- security relevant — image contents reduced (tracking filestore 261205-mm5)
 
 ## [1.2.0] – 2026-11-06
 

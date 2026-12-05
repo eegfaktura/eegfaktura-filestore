@@ -1,2 +1,17 @@
 # JWT public key gehoert nicht ins Image — muss via Secret-Volume gemounted werden.
 jwt_pub_key.pem
+
+# Second guard; the explicit COPY lines in the Dockerfile decide what the image contains.
+.git
+.github
+tests
+postgresql
+docker-compose.yml
+requirements-test.txt
+*.md
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.venv
+eegfaktura-filestore-data
+.idea

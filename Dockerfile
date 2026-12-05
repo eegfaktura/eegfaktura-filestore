@@ -47,7 +47,9 @@ RUN apt-get update && apt-get -y upgrade && apt-get -y install --no-install-reco
     && python3 -m pip uninstall -y pip
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
-COPY . .
+COPY main.py entrypoint.sh alembic.ini LICENSE NOTICE ./
+COPY app app
+COPY alembic alembic
 
 # Non-root runtime user (Pod-Security-Admission "restricted" + Defense-in-Depth).
 # /eegfaktura-filestore-data wird zur Laufzeit per PVC gemounted; das Deployment (Kustomize)
