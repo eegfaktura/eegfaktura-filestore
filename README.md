@@ -39,13 +39,14 @@ docker compose up     # entrypoint runs DB migrations first
 
 ## Configuration
 
-Environment variables (names only — never commit secret values):
+Environment variables (names only — never commit secret values; a variable set but empty means its default):
 
 - `DB_HOSTNAME`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE`
 - `HTTP_PROTOCOL`, `HTTP_HOSTNAME`, `HTTP_PORT` (default `5000`),
   `HTTP_FILE_DL_ENDPOINT`, `HTTP_FILE_DL_BASE_URI`
 - `FILESTORE_LOCAL_BASE_DIR`, `FILESTORE_TEMP_DIR`
-- `JWT_KEY_FILE`, `JWT_AUDIENCE`
+- `JWT_KEY_FILE` (a PEM public key or certificate; `JWT_PUBLIC_KEY_FILE` is still read and wins when both
+  are set), `JWT_AUDIENCE`
 - `GRAPHIQL_ENABLED` — **disable in production**
 - `LOG_LEVEL` — `trace`, `debug`, `info` (default), `warn` (`warning` is accepted as `warn`), `error`; an unknown value stops the start.
   The former `APP_LOG_LEVEL` is still read when `LOG_LEVEL` is not set.

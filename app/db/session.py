@@ -18,13 +18,15 @@
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 
 engine = create_async_engine(
-    f"postgresql+asyncpg://{settings.DB_USERNAME}:{settings.DB_PASSWORD}@{settings.DB_HOSTNAME}:{settings.DB_PORT}/{settings.DB_DATABASE}",
+    # the URL of the settings (as alembic uses it), with the async driver
+    make_url(settings.DB_DSN).set(drivername="postgresql+asyncpg"),
     # the error text of a failed statement ends up in the log: statement yes, values (user id, file name) no
     hide_parameters=True,
 )
