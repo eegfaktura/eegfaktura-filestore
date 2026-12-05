@@ -62,3 +62,8 @@ def test_add_file_returns_the_user_id_and_the_stored_attributes(client):
     for user, expected in ((user_id, user_id), (None, None)):
         r = add_file(client, tenant, [{"key": "category_tag", "value": "user"}], query=query, user_id=user)
         assert r.json() == {"data": {"addFile": {"__typename": "AddFile", "userId": expected, "attributes": stored}}}
+
+
+def test_the_debug_mutation_read_file_is_not_in_the_schema():
+    from app.app import schema
+    assert "readFile" not in schema.as_str()
