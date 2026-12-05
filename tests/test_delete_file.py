@@ -46,8 +46,13 @@ def test_delete_file_reports_other_errors_removing_the_file(client, monkeypatch)
     path = stored_file(file["id"])
     assert path is not None
 
-    def no_permission(file_name):
-        raise PermissionError(file_name)
+    real_remove = os.remove
+
+    def no_permission(file_name, *args, **kwargs):
+        # only the stored file of this test; every other path is removed as usual
+        if os.path.abspath(file_name) == os.path.abspath(path):
+            raise PermissionError(file_name)
+        return real_remove(file_name, *args, **kwargs)
 
     monkeypatch.setattr(os, "remove", no_permission)
     try:
