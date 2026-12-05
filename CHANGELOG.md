@@ -35,6 +35,16 @@ this changelog highlights the changes relevant for overview and operations.
   `GET /filestore/` handler fixed (its OpenAPI operationId follows); the local `docker-compose.yml` starts as the
   README describes (development key mounted, `JWT_KEY_FILE` set, broken `POSTGRES_INITDB_ARGS` line removed);
   tests share their helpers and no longer patch PyJWT internals.
+- **Code quality, no change for clients** (full review 2026-12, 261205-mm4-1, -2, -3, -5, -8, -9, -10, -11): the
+  temporary upload directory is created when the application is created, so also under `uvicorn main:application`
+  (before only under `python main.py`; a missing storage base directory is now created too instead of stopping the
+  start); one query for "file with container, category and attributes" (REST download, GraphQL queries,
+  `deleteFile`; the unreachable "no storage" branch of `deleteFile` is gone); column sizes of the file name and the
+  attribute rows are defined in the models, the reserved attribute keys once; `DB_PORT`, `HTTP_PROTOCOL`,
+  `HTTP_FILE_DL_ENDPOINT` are no longer repeated in the Dockerfile and `docker-compose.yml` (same values as the code
+  default; the effective settings are unchanged); README lists every setting with its default; tests share their
+  helpers, use a fixed GEA tenant with its rows removed afterwards and no longer assert on error wording where the
+  access-line outcome says it.
 
 ### Fixed
 - **`entrypoint.sh` keeps LF line endings on Windows checkouts** (pre-existing): new `.gitattributes` (`*.sh text eol=lf`); before, a local `docker compose build` from a CRLF checkout produced an image whose entrypoint did not start.
