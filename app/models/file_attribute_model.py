@@ -17,7 +17,7 @@
 
 import uuid
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import relationship
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import mapped_column
@@ -34,5 +34,5 @@ class FileAttribute(Base):
     file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("filestore.files.id"), primary_key=True)
     file: Mapped["File"] = relationship(back_populates="file_attributes")
 
-    key: Mapped[str] = mapped_column(primary_key=True)
-    value: Mapped[str] = mapped_column()
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[str] = mapped_column(String(512))

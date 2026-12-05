@@ -31,7 +31,8 @@ from app.dependencies import get_absolute_url
 from app.graphql.scalars.attribute_scalar import AttributeInput
 from app.models import file_container_model, file_category_model, file_model, file_attribute_model, storage_model
 from app.graphql.scalars.file_scalar import File, AddFile, AddFileError, DeleteFile, DeleteFileError
-from app.upload import file_name_error, name_error, store_file
+from app.upload import (ATTRIBUTE_KEY_MAX_LENGTH, ATTRIBUTE_VALUE_MAX_LENGTH, RESERVED_ATTRIBUTE_KEYS,
+                        file_name_error, name_error, store_file)
 
 logger = logging.getLogger(__name__)
 
@@ -172,10 +173,12 @@ async def add_file(info, file: UploadFile, name: str, file_category: str, tenant
             return AddFileError(message=error)
         keys = set()
         for attribute in attributes or []:
-            if attribute.key in (['orig_file_name', 'file_extension', 'media_type', 'file_bytes']):
+            if attribute.key in RESERVED_ATTRIBUTE_KEYS:
                 return AddFileError(message=f"Forbidden Attribute \"{attribute.key}\"")
-            if len(attribute.key) > 128 or attribute.value is None or len(attribute.value) > 512:
-                return AddFileError(message="Invalid Attribute: key up to 128, value up to 512 characters")
+            if (len(attribute.key) > ATTRIBUTE_KEY_MAX_LENGTH or attribute.value is None
+                    or len(attribute.value) > ATTRIBUTE_VALUE_MAX_LENGTH):
+                return AddFileError(message=f"Invalid Attribute: key up to {ATTRIBUTE_KEY_MAX_LENGTH}, "
+                                            f"value up to {ATTRIBUTE_VALUE_MAX_LENGTH} characters")
             if attribute.key in keys:
                 return AddFileError(message=f"Duplicate Attribute \"{attribute.key}\"")
             keys.add(attribute.key)
