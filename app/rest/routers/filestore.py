@@ -131,7 +131,8 @@ async def add_user_file(file: UploadFile, file_category: FileCategoryEnum, tenan
             raise HTTPException(status_code=400, detail="Invalid content_type")
 
         name = os.path.splitext(file.filename)[0]
-        # checked before anything is written (the database would refuse it at the commit)
+        # checked before anything is written (the database would refuse it at the commit); the name is the stem,
+        # so the stem is checked twice and only the extension part of file_name_error can still fire
         error = name_error(name) or file_name_error(file.filename)
         if error:
             raise HTTPException(status_code=400, detail=error)
