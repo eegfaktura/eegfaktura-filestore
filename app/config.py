@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     GRAPHIQL_ENABLED: bool = False
 
     # here and not in the default above: the settings read the environment themselves
+    # only "true" (any case) turns GraphiQL on; any other value means off, never a start failure
+    @field_validator("GRAPHIQL_ENABLED", mode="before")
+    @classmethod
+    def _graphiql_enabled(cls, value) -> bool:
+        return str(value).lower() == "true"
+
     @field_validator("DEPLOYMENT_ENVIRONMENT")
     @classmethod
     def _trim_deployment_environment(cls, value: str) -> str:
