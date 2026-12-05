@@ -50,7 +50,7 @@ router = APIRouter()
         400: {"model": ErrorMessage, "description": "Error Message"}
     }
 )
-async def endoint_without_parameters(claims: Claims = Depends(get_claims)):
+async def endpoint_without_parameters(claims: Claims = Depends(get_claims)):
     return JSONResponse(status_code=400, content={"detail": "No parameter given"})
 
 
@@ -138,14 +138,8 @@ async def add_user_file(file: UploadFile, file_category: FileCategoryEnum, tenan
 
         db_file, _ = await store_file(file, tenant, file_category, name, user_id)
 
-        file_dict = db_file.as_dict()
-        file_dict["file_category"] = file_category
-        file_dict["file_download_uri"] = get_file_download_uri(file_dict["id"])
-
-        del file_dict["file_container_id"]
-        del file_dict["tenant"]
-
-        return FileUploadResponse(**file_dict)
+        return FileUploadResponse(id=db_file.id, name=db_file.name, created_at=db_file.created_at,
+                                  file_category=file_category, file_download_uri=get_file_download_uri(db_file.id))
 
     except FileNotFoundError as fnfe:
         # TODO Log error

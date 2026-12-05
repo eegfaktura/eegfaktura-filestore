@@ -38,11 +38,3 @@ class Storage(Base):
     configuration: Mapped[dict[str, Any]] = mapped_column(nullable=True)
 
     file_containers: Mapped[List["FileContainer"]] = relationship(back_populates="storage")
-
-    def as_dict(self):
-        return {
-            "id": self.id,
-            "tenant": self.tenant,
-            "name": self.name,
-            "configuration": self.configuration
-        }

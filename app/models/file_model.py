@@ -44,12 +44,3 @@ class File(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(nullable=True)
 
     created_at: Mapped[datetime.datetime] = mapped_column(server_default=func.now())
-
-    def as_dict(self):
-        return {
-            "id": self.id,
-            "tenant": self.tenant,
-            "name": self.name,
-            "file_container_id": self.file_container_id,
-            "created_at": self.created_at
-        }

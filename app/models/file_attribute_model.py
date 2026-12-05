@@ -31,15 +31,8 @@ class FileAttribute(Base):
     __tablename__ = "file_attributes"
     __table_args__ = {'schema': 'filestore'}
 
-    file_id: Mapped[uuid] = mapped_column(ForeignKey("filestore.files.id"), primary_key=True)
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("filestore.files.id"), primary_key=True)
     file: Mapped["File"] = relationship(back_populates="file_attributes")
 
     key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[str] = mapped_column()
-
-    def as_dict(self):
-        return {
-            "file_id": self.file_id,
-            "key": self.key,
-            "value": self.value
-        }
