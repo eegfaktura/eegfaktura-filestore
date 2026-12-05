@@ -37,6 +37,7 @@ this changelog highlights the changes relevant for overview and operations.
   tests share their helpers and no longer patch PyJWT internals.
 
 ### Fixed
+- **`entrypoint.sh` keeps LF line endings on Windows checkouts** (pre-existing): new `.gitattributes` (`*.sh text eol=lf`); before, a local `docker compose build` from a CRLF checkout produced an image whose entrypoint did not start.
 - **Download of a file without `media_type`** (pre-existing, found in the review of 261205-mm1-3): a file row with a
   file extension but no `media_type` attribute answered `500` (KeyError); it now answers `404` like a file whose
   extension is missing.
