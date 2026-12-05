@@ -40,7 +40,9 @@ this changelog highlights the changes relevant for overview and operations.
   (before only under `python main.py`; a lifespan startup hook, so a bare `import main` does not touch the disk);
   only `tmp` is created, the storage base directory (the volume mount) must exist as before, otherwise the start fails;
   one query for "file with container, category and attributes" (REST download, GraphQL queries,
-  `deleteFile`; the unreachable "no storage" branch of `deleteFile` is gone); column sizes of the file name and the
+  `deleteFile`; the unreachable "no storage" branch of `deleteFile` is gone; `deleteFile` is now idempotent under
+  concurrent deletes: the second of two simultaneous calls for the same file succeeds instead of answering a
+  `DeleteFileError`); column sizes of the file name and the
   attribute rows are defined in the models, the reserved attribute keys once; `DB_PORT`, `HTTP_PROTOCOL`,
   `HTTP_FILE_DL_ENDPOINT` are no longer repeated in the Dockerfile and `docker-compose.yml` (same values as the code
   default; the effective settings are unchanged); README lists every setting with its default; tests share their
