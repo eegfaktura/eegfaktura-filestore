@@ -64,11 +64,9 @@ ENV LOG_FORMAT="json"
 ENV DB_HOSTNAME="postgres"
 ENV DB_USERNAME="postgres"
 ENV DB_DATABASE="eegfaktura"
-ENV DB_PORT=5432
-ENV HTTP_PROTOCOL="http"
 ENV HTTP_HOSTNAME="0.0.0.0"
+# the same as the default of app/config.py; set here only because EXPOSE reads it
 ENV HTTP_PORT=5000
-ENV HTTP_FILE_DL_ENDPOINT="filestore"
 ENV FILESTORE_LOCAL_BASE_DIR="/eegfaktura-filestore-data"
 
 # service.version in the log; the release workflow passes the commit (the version for a tag build)
