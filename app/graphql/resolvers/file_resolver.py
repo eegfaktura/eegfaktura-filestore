@@ -21,15 +21,15 @@ import uuid
 
 from app.file_metadata import allowed_media_types, allowed_file_categories
 from fastapi import HTTPException, UploadFile
-from sqlalchemy import select, delete
-from sqlalchemy.orm import load_only, selectinload, contains_eager
+from sqlalchemy import delete
 
 from app.config import settings
 
+from app.db.queries import select_files
 from app.db.session import get_session
 from app.dependencies import get_absolute_url
 from app.graphql.scalars.attribute_scalar import AttributeInput
-from app.models import file_container_model, file_category_model, file_model, file_attribute_model, storage_model
+from app.models import file_container_model, file_category_model, file_model, file_attribute_model
 from app.graphql.scalars.file_scalar import File, AddFile, AddFileError, DeleteFile, DeleteFileError
 from app.upload import (ATTRIBUTE_KEY_MAX_LENGTH, ATTRIBUTE_VALUE_MAX_LENGTH, RESERVED_ATTRIBUTE_KEYS,
                         file_name_error, name_error, store_file)
@@ -64,18 +64,7 @@ async def get_files(tenant: str, info, attributes: typing.List[AttributeInput], 
     async with get_session() as s:
 
         filequery = (
-            select(file_model.File)
-            .join(file_model.File.file_container)
-            .join(file_container_model.FileContainer.file_category)
-            .options(load_only(file_model.File.tenant,
-                               file_model.File.user_id,
-                               file_model.File.created_at,
-                               file_model.File.name),
-                     selectinload(file_model.File.file_attributes)
-                     .options(load_only(file_attribute_model.FileAttribute.key,
-                                        file_attribute_model.FileAttribute.value)),
-                     contains_eager(file_model.File.file_container)
-                     .contains_eager(file_container_model.FileContainer.file_category))
+            select_files()
             .filter(file_model.File.tenant == tenant)
             .order_by(file_model.File.created_at.desc())
             .execution_options(populate_existing=True)
@@ -121,20 +110,7 @@ async def get_file(info, id: uuid.UUID, category: str = ""):
     :return: Specified file
     """
     async with get_session() as s:
-        # joined, so the category filter below applies to this file's category
-        filequery = select(file_model.File) \
-            .join(file_model.File.file_container) \
-            .join(file_container_model.FileContainer.file_category) \
-            .options(load_only(file_model.File.tenant,
-                               file_model.File.user_id,
-                               file_model.File.created_at,
-                               file_model.File.name),
-                     contains_eager(file_model.File.file_container)
-                     .contains_eager(file_container_model.FileContainer.file_category),
-                     selectinload(file_model.File.file_attributes)
-                     .options(load_only(file_attribute_model.FileAttribute.key,
-                                        file_attribute_model.FileAttribute.value))) \
-            .filter(file_model.File.id == id)
+        filequery = select_files().filter(file_model.File.id == id)
 
         if category:
             filequery = filequery.filter(file_category_model.FileCategory.name == category)
@@ -208,15 +184,7 @@ async def delete_file(info, id: uuid.UUID):
     :return: Specified file
     """
     async with get_session() as s:
-        filequery = select(file_model.File) \
-            .options(load_only(file_model.File.tenant,
-                               file_model.File.user_id,
-                               file_model.File.created_at,
-                               file_model.File.name,
-                               file_model.File.file_container_id)) \
-            .filter(file_model.File.id == id)
-
-        file = (await s.execute(filequery)).scalars().unique().first()
+        file = (await s.execute(select_files().filter(file_model.File.id == id))).scalars().unique().first()
 
         if file is None:
             return DeleteFileError(message=f"Unable to find file with id {id}")
@@ -224,29 +192,20 @@ async def delete_file(info, id: uuid.UUID):
         info.context["claims"].assert_tenant(file.tenant)
 
         # The file lives in its container's storage; a tenant may have more than one storage
-        storagequery = select(storage_model.Storage) \
-            .options(load_only(storage_model.Storage.id)) \
-            .join(file_container_model.FileContainer,
-                  file_container_model.FileContainer.storage_id == storage_model.Storage.id) \
-            .filter(file_container_model.FileContainer.id == file.file_container_id)
+        storage_id = file.file_container.storage_id
 
-        storage = (await s.execute(storagequery)).scalars().unique().first()
-
-        if storage is None:
-            return DeleteFileError(message=f"Unable to find storage for RC {file.tenant}")
-
-        # Delete all related attributes
+        # Delete the attributes, then the file row; not through the session's delete (the file's attributes are
+        # loaded, the session would try to blank out their key)
         await s.execute(delete(file_attribute_model.FileAttribute).where(file_attribute_model.FileAttribute.file_id == id))
-
-        await s.delete(file)
+        await s.execute(delete(file_model.File).where(file_model.File.id == id))
         await s.commit()
 
     # Delete file from Filesystem. The row is gone already: a file that is missing on disk counts as deleted and is
     # logged (ids only); any other error (e.g. no permission) is still reported to the client
     try:
-        os.remove(f"{settings.FILESTORE_LOCAL_BASE_DIR}/{storage.id}/{file.file_container_id}/{file.id}")
+        os.remove(f"{settings.FILESTORE_LOCAL_BASE_DIR}/{storage_id}/{file.file_container_id}/{file.id}")
     except FileNotFoundError as e:
         logger.warning("deleteFile: file %s (storage %s, container %s) not removed from disk: %s",
-                       file.id, storage.id, file.file_container_id, type(e).__name__)
+                       file.id, storage_id, file.file_container_id, type(e).__name__)
 
     return DeleteFile(id=file.id)
