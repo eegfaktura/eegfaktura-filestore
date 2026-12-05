@@ -23,12 +23,16 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.orm import contains_eager, selectinload
 from starlette.responses import JSONResponse
 
 from app.auth import Claims, get_claims, base_tenant
 from app.config import settings
-from app.dependencies import get_file_download_metadata, get_file_download_uri
+from app.db.session import get_session
+from app.dependencies import get_file_download_uri
 from app.file_metadata import allowed_media_types
+from app.models import file_model
 from app.upload import file_name_error, name_error, store_file
 
 from app.rest.models.default import ErrorMessage
@@ -63,53 +67,33 @@ async def endoint_without_parameters(claims: Claims = Depends(get_claims)):
     }
 )
 async def download_file(file_id: uuid.UUID, claims: Claims = Depends(get_claims)):
-    metadata = await get_file_download_metadata(file_id)
+    async with get_session() as s:
+        file = (await s.execute(
+            select(file_model.File)
+            .join(file_model.File.file_container)
+            .options(contains_eager(file_model.File.file_container), selectinload(file_model.File.file_attributes))
+            .filter(file_model.File.id == file_id))).scalar()
 
-    # Test if file entry was found
-    if not metadata:
-        raise HTTPException(status_code=404, detail="File not found 1")
+    if file is None:
+        raise HTTPException(status_code=404, detail="File not found")
 
-    claims.assert_tenant(metadata["tenant"])
+    claims.assert_tenant(file.tenant)
 
-    # Test if file container is present
-    if "file_container_id" not in metadata or \
-            metadata["file_container_id"] is None:
-        raise HTTPException(status_code=404, detail="File not found 2")
+    attributes = {attribute.key: attribute.value for attribute in file.file_attributes}
+    if attributes.get("file_extension") is None:
+        raise HTTPException(status_code=404, detail="File not found")
 
-    # Test if file container is present
-    if "storage_id" not in metadata or \
-            metadata["storage_id"] is None:
-        raise HTTPException(status_code=404, detail="File not found 3")
-
-    # Test if file extension is present
-    if "file_attributes" not in metadata or \
-            metadata["file_attributes"] is None or \
-            "file_extension" not in metadata["file_attributes"] or \
-            metadata["file_attributes"]["file_extension"] is None:
-        raise HTTPException(status_code=404, detail="File not found 4")
-
-    if not os.path.isdir(settings.FILESTORE_LOCAL_BASE_DIR):
-        raise HTTPException(status_code=404, detail="File not found 5")
-
-    if not os.path.isdir(settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"])):
-        raise HTTPException(status_code=404, detail="File not found 6")
-
-    if not os.path.isdir(settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"]) + "/" + str(
-            metadata["file_container_id"])):
-        raise HTTPException(status_code=404, detail="File not found 7")
-
-    if not os.path.isfile(
-            settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"]) + "/" + str(
-                metadata["file_container_id"]) + "/" + str(file_id)):
+    storage_id, container_id = file.file_container.storage_id, file.file_container_id
+    path = f"{settings.FILESTORE_LOCAL_BASE_DIR}/{storage_id}/{container_id}/{file_id}"
+    if not os.path.isfile(path):
         logger.warning("download: file missing on disk: storage %s, container %s, file %s",
-                       metadata["storage_id"], metadata["file_container_id"], file_id)
-        raise HTTPException(status_code=404, detail="File not found 8")
+                       storage_id, container_id, file_id)
+        raise HTTPException(status_code=404, detail="File not found")
 
     return FileResponse(
-        settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"]) + "/" + str(
-            metadata["file_container_id"]) + "/" + str(file_id),
-        media_type=metadata["file_attributes"]["media_type"],
-        filename=urllib.parse.quote(metadata["name"] + "." + metadata["file_attributes"]["file_extension"]),
+        path,
+        media_type=attributes["media_type"],
+        filename=urllib.parse.quote(file.name + "." + attributes["file_extension"]),
     )
 
 

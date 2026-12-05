@@ -11,7 +11,7 @@ from jwt.utils import force_bytes
 
 import app.auth
 from app.config import settings
-from tests.conftest import PDF, _private_key, auth, gql, make_token, new_tenant, upload
+from tests.conftest import PDF, _private_key, auth, gql, make_token, new_tenant, stored_file, upload
 
 
 # --- no or invalid token -------------------------------------------------------------------------
@@ -71,6 +71,16 @@ def test_upload_and_download_own_tenant(client):
     assert r.status_code == 200, r.text
     assert r.content == PDF
     assert r.headers["content-type"] == "application/pdf"
+
+
+def test_download_of_an_unknown_or_missing_file_is_404(client):
+    tenant = new_tenant()
+    file_id = upload(client, tenant, auth([tenant])).json()["id"]
+    os.remove(stored_file(file_id))
+
+    for unknown in (str(uuid.uuid4()), file_id):  # no row; a row whose file is gone from disk
+        r = client.get(f"/filestore/{unknown}", headers=auth([tenant]))
+        assert (r.status_code, r.json()) == (404, {"detail": "File not found"})
 
 
 def test_tenant_in_path_case_insensitive(client):

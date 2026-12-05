@@ -28,12 +28,8 @@ import urllib
 import uuid
 
 from fastapi import UploadFile
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
-from app.db.session import get_session
 from app.config import settings
-from app.models import file_model, file_container_model, storage_model
 
 from fastapi import Request
 
@@ -41,74 +37,6 @@ from fastapi import Request
 def get_file_download_uri(file_id: uuid.UUID, caching: bool = False):
     return f"{settings.HTTP_FILE_DL_BASE_URI}/{file_id}" \
            f"{'' if caching else '?' + str(time.time())}"
-
-
-async def get_file_download_metadata(file_id: uuid.UUID):
-    """
-    Get all required infos for a file by id
-    :param file_id: File id to get file info for
-    :return: dict containing
-    """
-
-    if is_valid_uuid(file_id):
-
-        async with get_session() as s:
-            filequery = select(file_model.File) \
-                .options(selectinload(file_model.File.file_attributes)) \
-                .filter(file_model.File.id == file_id) \
-                .order_by(file_model.File.created_at)
-
-            file = (await s.execute(filequery)).scalar()
-
-            if file is not None:
-
-                file_metadata_dict = {
-                    "name": file.name,
-                    "file_id": file.id,
-                    "tenant": file.tenant,
-                    "file_attributes": {att.key: att.value for att in file.file_attributes}
-                }
-
-                file_container_query = select(file_container_model.FileContainer) \
-                    .filter(file_container_model.FileContainer.id == file.file_container_id)
-
-                file_container = (await s.execute(file_container_query)).scalar()
-
-                if file_container is not None:
-
-                    file_metadata_dict["file_container_id"] = file_container.id
-                    file_metadata_dict["file_container_configuration"] = file_container.configuration
-
-                    storage_query = select(storage_model.Storage) \
-                        .filter(storage_model.Storage.id == file_container.storage_id)
-
-                    storage = (await s.execute(storage_query)).scalar()
-
-                    if storage is not None:
-                        file_metadata_dict["storage_id"] = storage.id
-                        file_metadata_dict["storage_configuration"] = storage.configuration
-
-                    else:
-                        file_metadata_dict["storage_id"] = None
-
-                else:
-                    file_metadata_dict["file_container_id"] = None
-
-            else:
-                file_metadata_dict = {}
-    else:
-        file_metadata_dict = {}
-
-    return file_metadata_dict
-
-
-def is_valid_uuid(value):
-    try:
-        uuid.UUID(str(value))
-        return True
-
-    except ValueError:
-        return False
 
 
 async def upload_file(source_file_object: UploadFile, target_file_name: str):
