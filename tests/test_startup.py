@@ -15,12 +15,14 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 
-# The temporary upload directory is created at startup (lifespan), not at import.
+# The temporary upload directory is created at startup (lifespan), not at import, and only below an existing
+# storage base directory.
 
 import os
 import subprocess
 import sys
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.app import create_app
@@ -47,3 +49,11 @@ def test_creating_the_app_does_not_touch_the_disk_but_startup_creates_the_temp_d
     with TestClient(app):
         assert temp.is_dir()
 
+
+def test_startup_stops_when_the_base_directory_is_missing(tmp_path, monkeypatch):
+    base = tmp_path / "no-volume"
+    monkeypatch.setattr(settings, "FILESTORE_TEMP_DIR", str(base / "tmp"))
+    with pytest.raises(FileNotFoundError):
+        with TestClient(create_app()):
+            pass
+    assert not base.exists()
