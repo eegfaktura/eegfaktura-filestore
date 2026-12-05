@@ -88,10 +88,10 @@ class Query:
                         limit: typing.Optional[int] = 10,
                         offset: typing.Optional[int] = 0)\
             -> typing.Optional[typing.List[File]]:
-        """ get invoices for User
+        """ get contracts for User
         :param info:
-        :param tenant: Community id to get invoices for
-        :param user_id: User id to get the invoices for
+        :param tenant: Community id to get contracts for
+        :param user_id: User id to get the contracts for
         :param attributes: attributes to filter
         :param limit: limit the amount of returned elements
         :param offset: result offset
@@ -122,10 +122,10 @@ class Query:
                       id: uuid.UUID)\
             -> typing.Optional[File]:
         """
-        get file
+        get invoice
         :param info:
         :param id: File UUID
-        :return: File object
+        :return: File object, if it is an invoice
         """
 
         file = await get_file(info, id, "invoice")
@@ -137,10 +137,10 @@ class Query:
                        id: uuid.UUID)\
             -> typing.Optional[File]:
         """
-        get file
+        get contract
         :param info:
         :param id: File UUID
-        :return: File object
+        :return: File object, if it is a contract
         """
 
         file = await get_file(info, id, "contract")
@@ -154,9 +154,9 @@ class Query:
                            limit: typing.Optional[int] = 10,
                            offset: typing.Optional[int] = 0) \
             -> typing.Optional[typing.List[File]]:
-        """ get invoices for User
+        """ get the contracts of a community (all users)
         :param info:
-        :param tenant: Community id to get invoices for
+        :param tenant: Community id to get contracts for
         :param attributes: attributes to filter
         :param limit: limit the amount of returned elements
         :param offset: result offset

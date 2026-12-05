@@ -28,12 +28,8 @@ import urllib
 import uuid
 
 from fastapi import UploadFile
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
-from app.db.session import get_session
 from app.config import settings
-from app.models import file_model, file_container_model, storage_model
 
 from fastapi import Request
 
@@ -41,74 +37,6 @@ from fastapi import Request
 def get_file_download_uri(file_id: uuid.UUID, caching: bool = False):
     return f"{settings.HTTP_FILE_DL_BASE_URI}/{file_id}" \
            f"{'' if caching else '?' + str(time.time())}"
-
-
-async def get_file_download_metadata(file_id: uuid.UUID):
-    """
-    Get all required infos for a file by id
-    :param file_id: File id to get file info for
-    :return: dict containing
-    """
-
-    if is_valid_uuid(file_id):
-
-        async with get_session() as s:
-            filequery = select(file_model.File) \
-                .options(selectinload(file_model.File.file_attributes)) \
-                .filter(file_model.File.id == file_id) \
-                .order_by(file_model.File.created_at)
-
-            file = (await s.execute(filequery)).scalar()
-
-            if file is not None:
-
-                file_metadata_dict = {
-                    "name": file.name,
-                    "file_id": file.id,
-                    "tenant": file.tenant,
-                    "file_attributes": {att.key: att.value for att in file.file_attributes}
-                }
-
-                file_container_query = select(file_container_model.FileContainer) \
-                    .filter(file_container_model.FileContainer.id == file.file_container_id)
-
-                file_container = (await s.execute(file_container_query)).scalar()
-
-                if file_container is not None:
-
-                    file_metadata_dict["file_container_id"] = file_container.id
-                    file_metadata_dict["file_container_configuration"] = file_container.configuration
-
-                    storage_query = select(storage_model.Storage) \
-                        .filter(storage_model.Storage.id == file_container.storage_id)
-
-                    storage = (await s.execute(storage_query)).scalar()
-
-                    if storage is not None:
-                        file_metadata_dict["storage_id"] = storage.id
-                        file_metadata_dict["storage_configuration"] = storage.configuration
-
-                    else:
-                        file_metadata_dict["storage_id"] = None
-
-                else:
-                    file_metadata_dict["file_container_id"] = None
-
-            else:
-                file_metadata_dict = {}
-    else:
-        file_metadata_dict = {}
-
-    return file_metadata_dict
-
-
-def is_valid_uuid(value):
-    try:
-        uuid.UUID(str(value))
-        return True
-
-    except ValueError:
-        return False
 
 
 async def upload_file(source_file_object: UploadFile, target_file_name: str):
@@ -119,18 +47,10 @@ async def upload_file(source_file_object: UploadFile, target_file_name: str):
             errno.ENOENT, os.strerror(errno.ENOENT), path
         )
 
+    # in chunks: an upload is not held in memory as a whole
     async with aiofiles.open(target_file_name, "wb") as target_file:
-        content = await source_file_object.read()
-        await target_file.write(content)
-
-
-def delete_file(file_name: str):
-    if not os.path.isfile(file_name):
-        raise FileNotFoundError(
-            errno.ENOENT, os.strerror(errno.ENOENT), file_name
-        )
-
-    os.remove(file_name)
+        while chunk := await source_file_object.read(1024 * 1024):
+            await target_file.write(chunk)
 
 
 def discard_files(*file_names: str):
@@ -140,19 +60,9 @@ def discard_files(*file_names: str):
             os.remove(file_name)
 
 
-def move_file(file_source_name: str, file_target_name: str, overwrite: bool = True):
+def move_file(file_source_name: str, file_target_name: str):
 
     target_path = os.path.dirname(file_target_name)
-
-    if not os.path.isfile(file_source_name):
-        raise FileNotFoundError(
-            errno.ENOENT, os.strerror(errno.ENOENT), file_source_name
-        )
-
-    if not overwrite and os.path.isfile(file_target_name):
-        raise FileExistsError(
-            errno.EEXIST, os.strerror(errno.EEXIST), file_target_name
-        )
 
     if not os.path.isdir(target_path):
         # 0o750: the service runs as non-root since 1.0.4 and must be able to enter the directories it

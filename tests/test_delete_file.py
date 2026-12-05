@@ -5,8 +5,6 @@
 import logging
 import os
 
-import app.dependencies
-
 from tests.conftest import DELETE_FILE, auth, gql, new_tenant, stored_file, upload
 
 LIST_FILES = "query($t: String!) { files(tenant: $t) { id } }"
@@ -48,13 +46,19 @@ def test_delete_file_reports_other_errors_removing_the_file(client, monkeypatch)
     path = stored_file(file["id"])
     assert path is not None
 
-    def no_permission(file_name):
-        raise PermissionError(file_name)
+    real_remove = os.remove
 
-    monkeypatch.setattr(app.dependencies, "delete_file", no_permission)
+    def no_permission(file_name, *args, **kwargs):
+        # only the stored file of this test; every other path is removed as usual
+        if os.path.abspath(file_name) == os.path.abspath(path):
+            raise PermissionError(file_name)
+        return real_remove(file_name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "remove", no_permission)
     try:
         r = gql(client, auth([tenant]), DELETE_FILE, {"id": file["id"]})
     finally:
+        monkeypatch.undo()
         os.remove(path)  # the row is gone; the file would stay in the shared base dir for the session
 
     assert r.json()["data"] is None and r.json()["errors"], r.text

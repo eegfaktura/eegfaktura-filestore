@@ -249,11 +249,12 @@ def test_an_empty_log_level_falls_back_to_app_log_level(monkeypatch):
     assert (settings.LOG_LEVEL, settings.LOG_FORMAT) == ("debug", "text")
 
 
-# A file name too long for files.name fails on the row with the user id, a too long extension on the
-# attribute row with the file name; both reach the server's error line as an unhandled DBAPIError.
+# With the upload's length checks lifted (no_name_limits), a file name too long for files.name fails on the row
+# with the user id, a too long extension on the attribute row with the file name; both reach the server's error
+# line as an unhandled DBAPIError.
 @pytest.mark.parametrize("filename", ["max-muster" + "n" * 130 + ".pdf", "max-muster." + "p" * 600],
                          ids=["file-row", "attribute-row"])
-def test_an_unhandled_db_error_on_upload_logs_no_sql_parameters(client, filename):
+def test_an_unhandled_db_error_on_upload_logs_no_sql_parameters(client, no_name_limits, filename):
     tenant = new_tenant()
     user_id = uuid.uuid4()
     with pytest.raises(DBAPIError) as failed:

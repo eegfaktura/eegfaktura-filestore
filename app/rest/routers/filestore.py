@@ -24,17 +24,16 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import contains_eager, selectinload
 from starlette.responses import JSONResponse
 
-from app.auth import Claims, get_claims, base_tenant
+from app.auth import Claims, get_claims
 from app.config import settings
 from app.db.session import get_session
-from app.dependencies import get_file_download_metadata, upload_file, move_file, get_file_download_uri, \
-    discard_files
+from app.dependencies import get_file_download_uri
 from app.file_metadata import allowed_media_types
-from app.models import file_category_model, file_container_model, storage_model, file_model, file_attribute_model
+from app.models import file_model
+from app.upload import file_name_error, name_error, store_file
 
 from app.rest.models.default import ErrorMessage
 from app.rest.models.file_model import FileCategoryEnum, FileUploadResponse
@@ -51,7 +50,7 @@ router = APIRouter()
         400: {"model": ErrorMessage, "description": "Error Message"}
     }
 )
-async def endoint_without_parameters(claims: Claims = Depends(get_claims)):
+async def endpoint_without_parameters(claims: Claims = Depends(get_claims)):
     return JSONResponse(status_code=400, content={"detail": "No parameter given"})
 
 
@@ -68,53 +67,33 @@ async def endoint_without_parameters(claims: Claims = Depends(get_claims)):
     }
 )
 async def download_file(file_id: uuid.UUID, claims: Claims = Depends(get_claims)):
-    metadata = await get_file_download_metadata(file_id)
+    async with get_session() as s:
+        file = (await s.execute(
+            select(file_model.File)
+            .join(file_model.File.file_container)
+            .options(contains_eager(file_model.File.file_container), selectinload(file_model.File.file_attributes))
+            .filter(file_model.File.id == file_id))).scalar()
 
-    # Test if file entry was found
-    if not metadata:
-        raise HTTPException(status_code=404, detail="File not found 1")
+    if file is None:
+        raise HTTPException(status_code=404, detail="File not found")
 
-    claims.assert_tenant(metadata["tenant"])
+    claims.assert_tenant(file.tenant)
 
-    # Test if file container is present
-    if "file_container_id" not in metadata or \
-            metadata["file_container_id"] is None:
-        raise HTTPException(status_code=404, detail="File not found 2")
+    attributes = {attribute.key: attribute.value for attribute in file.file_attributes}
+    if attributes.get("file_extension") is None or attributes.get("media_type") is None:
+        raise HTTPException(status_code=404, detail="File not found")
 
-    # Test if file container is present
-    if "storage_id" not in metadata or \
-            metadata["storage_id"] is None:
-        raise HTTPException(status_code=404, detail="File not found 3")
-
-    # Test if file extension is present
-    if "file_attributes" not in metadata or \
-            metadata["file_attributes"] is None or \
-            "file_extension" not in metadata["file_attributes"] or \
-            metadata["file_attributes"]["file_extension"] is None:
-        raise HTTPException(status_code=404, detail="File not found 4")
-
-    if not os.path.isdir(settings.FILESTORE_LOCAL_BASE_DIR):
-        raise HTTPException(status_code=404, detail="File not found 5")
-
-    if not os.path.isdir(settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"])):
-        raise HTTPException(status_code=404, detail="File not found 6")
-
-    if not os.path.isdir(settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"]) + "/" + str(
-            metadata["file_container_id"])):
-        raise HTTPException(status_code=404, detail="File not found 7")
-
-    if not os.path.isfile(
-            settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"]) + "/" + str(
-                metadata["file_container_id"]) + "/" + str(file_id)):
+    storage_id, container_id = file.file_container.storage_id, file.file_container_id
+    path = f"{settings.FILESTORE_LOCAL_BASE_DIR}/{storage_id}/{container_id}/{file_id}"
+    if not os.path.isfile(path):
         logger.warning("download: file missing on disk: storage %s, container %s, file %s",
-                       metadata["storage_id"], metadata["file_container_id"], file_id)
-        raise HTTPException(status_code=404, detail="File not found 8")
+                       storage_id, container_id, file_id)
+        raise HTTPException(status_code=404, detail="File not found")
 
     return FileResponse(
-        settings.FILESTORE_LOCAL_BASE_DIR + "/" + str(metadata["storage_id"]) + "/" + str(
-            metadata["file_container_id"]) + "/" + str(file_id),
-        media_type=metadata["file_attributes"]["media_type"],
-        filename=urllib.parse.quote(metadata["name"] + "." + metadata["file_attributes"]["file_extension"]),
+        path,
+        media_type=attributes["media_type"],
+        filename=urllib.parse.quote(file.name + "." + attributes["file_extension"]),
     )
 
 
@@ -143,8 +122,7 @@ async def add_user_file(file: UploadFile, file_category: FileCategoryEnum, tenan
                         user_id: uuid.UUID,
                         claims: Claims = Depends(get_claims)) -> FileUploadResponse:
     """ Add file """
-    claims.assert_tenant(tenant)
-    tenant = base_tenant(tenant)
+    tenant = claims.assert_tenant(tenant)
     file_category = file_category.value
 
     try:
@@ -153,99 +131,16 @@ async def add_user_file(file: UploadFile, file_category: FileCategoryEnum, tenan
             raise HTTPException(status_code=400, detail="Invalid content_type")
 
         name = os.path.splitext(file.filename)[0]
+        # checked before anything is written (the database would refuse it at the commit); the name is the stem,
+        # so the stem is checked twice and only the extension part of file_name_error can still fire
+        error = name_error(name) or file_name_error(file.filename)
+        if error:
+            raise HTTPException(status_code=400, detail=error)
 
-        async with get_session() as s:
-            sql_file_category = select(file_category_model.FileCategory).filter(
-                file_category_model.FileCategory.name == file_category)
-            db_file_category = (await s.execute(sql_file_category)).scalars().first()
+        db_file, _ = await store_file(file, tenant, file_category, name, user_id)
 
-            if db_file_category is None:
-                db_file_category = file_category_model.FileCategory(name=file_category)
-                s.add(db_file_category)
-                await s.flush()
-
-            file_category_id = db_file_category.id
-
-            sql_file_container = select(file_container_model.FileContainer).options(
-                selectinload(file_container_model.FileContainer.storage)) \
-                .filter(file_category_id == file_container_model.FileContainer.file_category_id) \
-                .filter(tenant == file_container_model.FileContainer.tenant)
-            db_file_container = (await s.execute(sql_file_container)).scalars().first()
-
-            if db_file_container is not None:
-                db_storage = db_file_container.storage
-            else:
-                db_storage = None
-
-            if db_storage is None:
-                # One storage per tenant: reuse it for a new category, create it on the first upload
-                # of this (already asserted) tenant
-                db_storage = (await s.execute(select(storage_model.Storage)
-                                              .filter(storage_model.Storage.tenant == tenant)
-                                              .order_by(storage_model.Storage.id))).scalars().first()
-            if db_storage is None:
-                db_storage = storage_model.Storage(name=f"Community {tenant} default storage",
-                                                   tenant=tenant)
-                s.add(db_storage)
-                await s.flush()
-
-            str_storage_id = str(db_storage.id)
-
-            if db_file_container is None:
-                db_file_container = file_container_model.FileContainer(
-                    name=f"Community {tenant} default {file_category} container", tenant=tenant,
-                    file_category=db_file_category,
-                    storage=db_storage)
-                s.add(db_file_container)
-                await s.flush()
-
-            str_container_id = str(db_file_container.id)
-
-            db_file = file_model.File(tenant=tenant,
-                                      user_id=user_id,
-                                      name=name,
-                                      file_container=db_file_container)
-
-            s.add(db_file)
-            await s.flush()
-
-            tmpfilename = f"{settings.FILESTORE_TEMP_DIR}/{str(db_file.id)}"
-            targetfile = f"{settings.FILESTORE_LOCAL_BASE_DIR}/{str_storage_id}/{str_container_id}/{str(db_file.id)}"
-            try:
-                await upload_file(file, tmpfilename)
-
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="orig_file_name",
-                                                         value=os.path.splitext(file.filename)[0]))
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="file_extension",
-                                                         value=os.path.splitext(file.filename)[1][1:]))
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="media_type", value=file.content_type))
-
-                move_file(tmpfilename, targetfile)
-
-                s.add(file_attribute_model.FileAttribute(file=db_file, key="file_bytes",
-                                                         value=str(os.path.getsize(targetfile))))
-
-            except BaseException:
-                # Nothing is committed yet: leave nothing on disk
-                discard_files(tmpfilename, targetfile)
-                raise
-            try:
-                await s.commit()
-            except DBAPIError as e:
-                # The database refused the rows (the connection is still valid), so no row refers to the file. A lost
-                # connection or any other failure here may still have committed: the file then stays, an orphan at worst
-                if not e.connection_invalidated:
-                    discard_files(tmpfilename, targetfile)
-                raise
-
-        file_dict = db_file.as_dict()
-        file_dict["file_category"] = file_category
-        file_dict["file_download_uri"] = get_file_download_uri(file_dict["id"])
-
-        del file_dict["file_container_id"]
-        del file_dict["tenant"]
-
-        return FileUploadResponse(**file_dict)
+        return FileUploadResponse(id=db_file.id, name=db_file.name, created_at=db_file.created_at,
+                                  file_category=file_category, file_download_uri=get_file_download_uri(db_file.id))
 
     except FileNotFoundError as fnfe:
         # TODO Log error

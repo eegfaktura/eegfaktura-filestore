@@ -46,8 +46,8 @@ def test_graphql_upload_with_invalid_attributes_stores_nothing(client, attribute
     assert files_on_disk() == disk_before
 
 
-def test_graphql_upload_failing_at_commit_leaves_no_file(client):
-    # The file extension (attribute value, up to 512 characters) only fails at the commit
+def test_graphql_upload_failing_at_commit_leaves_no_file(client, no_name_limits):
+    # With the length checks lifted, the file extension (attribute value, up to 512 characters) fails at the commit
     tenant = tenant_with_one_file(client)
     rows_before, disk_before = file_rows(client, tenant), files_on_disk()
 
@@ -58,7 +58,8 @@ def test_graphql_upload_failing_at_commit_leaves_no_file(client):
     assert files_on_disk() == disk_before
 
 
-def test_rest_upload_failing_at_commit_leaves_no_file(client):
+def test_rest_upload_failing_at_commit_leaves_no_file(client, no_name_limits):
+    # With the length checks lifted, the file extension (attribute value, up to 512 characters) fails at the commit
     tenant = tenant_with_one_file(client)
     disk_before = files_on_disk()
 
@@ -80,5 +81,42 @@ def test_graphql_upload_with_too_long_name_stores_nothing(client):
 
     assert r.json()["data"]["addFile"] == {"__typename": "AddFileError",
                                            "message": "Invalid name: up to 128 characters"}, r.text
+    assert file_rows(client, tenant) == rows_before
+    assert files_on_disk() == disk_before
+
+
+@pytest.mark.parametrize("filename, detail", [
+    ("n" * 129 + ".pdf", "Invalid name: up to 128 characters"),
+    ("x." + "p" * 513, "Invalid file name: name and extension up to 512 characters each"),
+], ids=["name-too-long", "extension-too-long"])
+def test_rest_upload_with_too_long_file_name_is_400_and_stores_nothing(client, filename, detail):
+    tenant = tenant_with_one_file(client)
+    rows_before, disk_before = file_rows(client, tenant), files_on_disk()
+
+    r = client.post(f"/filestore/upload/contract/{tenant}/{uuid.uuid4()}", headers=auth([tenant]),
+                    files={"file": (filename, PDF, "application/pdf")})
+
+    assert (r.status_code, r.json()) == (400, {"detail": detail})
+    assert file_rows(client, tenant) == rows_before
+    assert files_on_disk() == disk_before
+
+
+def test_rest_upload_with_longest_file_name_is_stored(client):
+    tenant = new_tenant()
+    r = client.post(f"/filestore/upload/contract/{tenant}/{uuid.uuid4()}", headers=auth([tenant]),
+                    files={"file": ("n" * 128 + ".pdf", PDF, "application/pdf")})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("filename", ["n" * 513 + ".pdf", "x." + "p" * 513], ids=["stem-too-long", "extension-too-long"])
+def test_graphql_upload_with_too_long_file_name_stores_nothing(client, filename):
+    tenant = tenant_with_one_file(client)
+    rows_before, disk_before = file_rows(client, tenant), files_on_disk()
+
+    r = add_file(client, tenant, filename=filename)
+
+    assert r.json()["data"]["addFile"] == {
+        "__typename": "AddFileError",
+        "message": "Invalid file name: name and extension up to 512 characters each"}, r.text
     assert file_rows(client, tenant) == rows_before
     assert files_on_disk() == disk_before

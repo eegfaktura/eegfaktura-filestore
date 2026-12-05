@@ -89,6 +89,25 @@ def stored_file(file_id):
     return None
 
 
+@pytest.fixture
+def fresh_readiness_state(monkeypatch):
+    # No readiness result of an earlier test may be reused (results younger than 1 s are shared).
+    import app.health
+    monkeypatch.setattr(app.health, "_last_result", None)
+    monkeypatch.setattr(app.health, "_running", None)
+    monkeypatch.setattr(app.health, "_last_saturation_warning", None)
+
+
+@pytest.fixture
+def no_name_limits(monkeypatch):
+    # The upload's own length checks lifted: an over-long name then fails where it did before the checks,
+    # at the commit, with the database's own error (string_data_right_truncation) — the way to provoke a
+    # failing commit with real statement parameters.
+    import app.upload
+    monkeypatch.setattr(app.upload, "NAME_MAX_LENGTH", 10_000)
+    monkeypatch.setattr(app.upload, "ATTRIBUTE_VALUE_MAX_LENGTH", 10_000)
+
+
 @pytest.fixture(scope="session")
 def client():
     # One client for the whole session: the async database engine's connections belong to the event

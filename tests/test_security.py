@@ -1,17 +1,21 @@
 # Security basics of the REST and GraphQL endpoints: token required, tenant isolation, fixed file
 # categories, and an upload/download round trip for the own tenant.
 
+import base64
+import hashlib
+import hmac
 import json
 import os
 import time
 import uuid
 
 import jwt
-from jwt.utils import force_bytes
+import pytest
+import sqlalchemy
 
 import app.auth
 from app.config import settings
-from tests.conftest import PDF, _private_key, auth, gql, make_token, new_tenant, upload
+from tests.conftest import ADD_FILE, PDF, _private_key, add_file, auth, gql, make_token, new_tenant, stored_file, upload
 
 
 # --- no or invalid token -------------------------------------------------------------------------
@@ -40,14 +44,19 @@ def test_expired_token_is_401(client):
     assert r.status_code == 401
 
 
-def test_hs256_token_signed_with_the_public_key_is_401(client, monkeypatch):
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def test_hs256_token_signed_with_the_public_key_is_401(client):
     # Algorithm confusion: an HS256 token whose HMAC secret is the RS256 public key would validate
     # if HS256 were in the accepted algorithms. PyJWT itself refuses a PEM key as an HMAC secret,
-    # which would hide that; the test switches this guard off, so only the algorithms list of
-    # app.auth.get_claims keeps the token out.
-    monkeypatch.setattr(jwt.algorithms.HMACAlgorithm, "prepare_key", lambda self, key: force_bytes(key))
-    token = jwt.encode({"tenant": ["RC100000"], "aud": "account", "exp": int(time.time()) + 300},
-                       app.auth._PUBLIC_KEY, algorithm="HS256")
+    # which would hide that; the token is therefore signed here by hand (no PyJWT internals patched),
+    # so only the algorithms list of app.auth.get_claims keeps it out.
+    header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    payload = _b64url(json.dumps({"tenant": ["RC100000"], "aud": "account", "exp": int(time.time()) + 300}).encode())
+    signature = hmac.new(app.auth._PUBLIC_KEY.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
+    token = f"{header}.{payload}.{_b64url(signature)}"
     r = client.get(f"/filestore/{uuid.uuid4()}", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401
 
@@ -71,6 +80,42 @@ def test_upload_and_download_own_tenant(client):
     assert r.status_code == 200, r.text
     assert r.content == PDF
     assert r.headers["content-type"] == "application/pdf"
+
+
+def test_a_file_larger_than_one_chunk_is_stored_whole(client):
+    tenant = new_tenant()
+    content = PDF + os.urandom(2 * 1024 * 1024 + 123)  # the upload is copied in chunks of 1 MiB
+    r = client.post(f"/filestore/upload/contract/{tenant}/{uuid.uuid4()}", headers=auth([tenant]),
+                    files={"file": ("gross.pdf", content, "application/pdf")})
+    assert r.status_code == 200, r.text
+
+    assert client.get(f"/filestore/{r.json()['id']}", headers=auth([tenant])).content == content
+
+
+def test_download_of_an_unknown_or_missing_file_is_404(client):
+    tenant = new_tenant()
+    file_id = upload(client, tenant, auth([tenant])).json()["id"]
+    os.remove(stored_file(file_id))
+
+    for unknown in (str(uuid.uuid4()), file_id):  # no row; a row whose file is gone from disk
+        r = client.get(f"/filestore/{unknown}", headers=auth([tenant]))
+        assert (r.status_code, r.json()) == (404, {"detail": "File not found"})
+
+
+def test_download_of_a_file_without_media_type_is_404(client):
+    # a row without its media_type attribute (not written by this service, but possible in old data) answered 500
+    tenant = new_tenant()
+    file_id = upload(client, tenant, auth([tenant])).json()["id"]
+    engine = sqlalchemy.create_engine(settings.DB_DSN)
+    try:
+        with engine.begin() as connection:
+            connection.execute(sqlalchemy.text("DELETE FROM filestore.file_attributes"
+                                               " WHERE file_id = :id AND key = 'media_type'"), {"id": file_id})
+    finally:
+        engine.dispose()
+
+    r = client.get(f"/filestore/{file_id}", headers=auth([tenant]))
+    assert (r.status_code, r.json()) == (404, {"detail": "File not found"})
 
 
 def test_tenant_in_path_case_insensitive(client):
@@ -168,16 +213,9 @@ def test_rest_upload_with_unknown_category_is_rejected(client):
 
 def test_graphql_upload_with_unknown_category_is_rejected(client):
     tenant = new_tenant()
-    query = ("mutation($file: Upload!, $t: String!, $c: String!) {"
-             " addFile(file: $file, name: \"x\", fileCategory: $c, tenant: $t) {"
-             " __typename ... on AddFileError { message } } }")
-    operations = {"query": query, "variables": {"file": None, "t": tenant, "c": "other"}}
-    r = client.post(
-        "/graphql",
-        headers=auth([tenant]),
-        data={"operations": json.dumps(operations), "map": json.dumps({"0": ["variables.file"]})},
-        files={"0": ("x.pdf", PDF, "application/pdf")},
-    )
+    query = ADD_FILE.replace('fileCategory: "contract"', 'fileCategory: "other"')
+    assert query != ADD_FILE
+    r = add_file(client, tenant, query=query)
     assert r.status_code == 200, r.text
     assert r.json()["data"]["addFile"] == {"__typename": "AddFileError", "message": "Invalid file category"}
 
@@ -193,21 +231,25 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
     rows_before = gql(client, auth([tenant]), list_query, {"t": tenant}).json()["data"]["files"]
     tmp_before = set(os.listdir(settings.FILESTORE_TEMP_DIR))
 
-    query = ("mutation($file: Upload!, $t: String!, $a: [AttributeInput!]) {"
-             " addFile(file: $file, name: \"x\", fileCategory: \"contract\", tenant: $t, attributes: $a) {"
-             " __typename ... on AddFileError { message } } }")
-    variables = {"file": None, "t": tenant,
-                 "a": [{"key": "member", "value": "1"}, {"key": "media_type", "value": "text/plain"}]}
-    r = client.post(
-        "/graphql",
-        headers=auth([tenant]),
-        data={"operations": json.dumps({"query": query, "variables": variables}),
-              "map": json.dumps({"0": ["variables.file"]})},
-        files={"0": ("x.pdf", PDF, "application/pdf")},
-    )
+    r = add_file(client, tenant, [{"key": "member", "value": "1"}, {"key": "media_type", "value": "text/plain"}])
     assert r.status_code == 200, r.text
     assert r.json()["data"]["addFile"] == {"__typename": "AddFileError",
                                            "message": "Forbidden Attribute \"media_type\""}
 
     assert gql(client, auth([tenant]), list_query, {"t": tenant}).json()["data"]["files"] == rows_before
     assert set(os.listdir(settings.FILESTORE_TEMP_DIR)) == tmp_before
+
+
+@pytest.mark.xfail(strict=True, reason="known error, tracking filestore 261205-mm2")
+def test_a_tenant_in_any_case_is_one_storage(client):
+    # Tenants compare case-insensitively (CLAUDE.md). Today the upload stores the stem in the caller's case and the
+    # lookups compare case-sensitively, so "rc…" and "RC…" get two storages and each listing shows only its own
+    # files. A fix needs a data migration for existing storages; until then this test states the expectation.
+    tenant = new_tenant()
+    lower = upload(client, tenant.lower(), auth([tenant])).json()["id"]
+    upper = upload(client, tenant, auth([tenant])).json()["id"]
+
+    assert os.path.dirname(os.path.dirname(stored_file(lower))) == os.path.dirname(os.path.dirname(stored_file(upper)))
+    for name in (tenant, tenant.lower()):
+        r = gql(client, auth([tenant]), "query($t: String!) { files(tenant: $t) { id } }", {"t": name})
+        assert {f["id"] for f in r.json()["data"]["files"]} == {lower, upper}

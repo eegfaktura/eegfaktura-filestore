@@ -37,9 +37,3 @@ class FileCategory(Base):
     name: Mapped[str] = mapped_column(nullable=True)
 
     file_containers: Mapped[List["FileContainer"]] = relationship(back_populates="file_category")
-
-    def as_dict(self):
-        return {
-            "id": self.id,
-            "name": self.name,
-        }

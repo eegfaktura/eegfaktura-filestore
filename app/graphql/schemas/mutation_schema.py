@@ -37,12 +37,7 @@ class Mutation:
         return add_file_response
 
     @strawberry.mutation
-    async def read_file(self, file: Upload) -> str:
-        await file.read()
-        return file.filename + " " + file.content_type
-
-    @strawberry.mutation
     async def delete_file(self, info: Info, file_id: uuid.UUID) -> DeleteFileResponse:
-        """ Add file """
+        """ Delete file """
         delete_file_response = await delete_file(info, file_id)
         return delete_file_response

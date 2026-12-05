@@ -48,9 +48,3 @@ class FileContainer(Base):
     storage: Mapped["Storage"] = relationship(back_populates="file_containers")
 
     files: Mapped[List["File"]] = relationship(back_populates="file_container")
-
-    def as_dict(self):
-        return {
-            "id": self.id,
-            "name": self.name
-        }

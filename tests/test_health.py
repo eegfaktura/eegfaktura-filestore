@@ -29,12 +29,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 import app.health
 
 
-@pytest.fixture(autouse=True)
-def fresh_readiness_state(monkeypatch):
-    # No result of an earlier test may be reused (results younger than 1 s are shared).
-    monkeypatch.setattr(app.health, "_last_result", None)
-    monkeypatch.setattr(app.health, "_running", None)
-    monkeypatch.setattr(app.health, "_last_saturation_warning", None)
+pytestmark = pytest.mark.usefixtures("fresh_readiness_state")
 
 
 def test_healthz_without_token_is_200_ok(client):
