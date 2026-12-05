@@ -19,24 +19,19 @@
 import contextlib
 import errno
 import os.path
-import time
-
-import aiofiles
 import shutil
-import urllib
-
+import time
+import urllib.parse
 import uuid
 
-from fastapi import UploadFile
+import aiofiles
+from fastapi import Request, UploadFile
 
 from app.config import settings
 
-from fastapi import Request
 
-
-def get_file_download_uri(file_id: uuid.UUID, caching: bool = False):
-    return f"{settings.HTTP_FILE_DL_BASE_URI}/{file_id}" \
-           f"{'' if caching else '?' + str(time.time())}"
+def get_file_download_uri(file_id: uuid.UUID):
+    return f"{settings.HTTP_FILE_DL_BASE_URI}/{file_id}?{time.time()}"
 
 
 async def upload_file(source_file_object: UploadFile, target_file_name: str):
@@ -75,6 +70,7 @@ def move_file(file_source_name: str, file_target_name: str):
 def check_tmp_dir():
     if not os.path.isdir(settings.FILESTORE_TEMP_DIR):
         os.mkdir(settings.FILESTORE_TEMP_DIR, mode=0o750)
+
 
 def get_absolute_url(url: str, request: Request):
     # test if is absolute URL

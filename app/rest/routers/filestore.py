@@ -17,8 +17,7 @@
 
 import logging
 import os.path
-import urllib
-
+import urllib.parse
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile

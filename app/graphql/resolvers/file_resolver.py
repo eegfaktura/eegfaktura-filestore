@@ -233,11 +233,10 @@ async def delete_file(info, id: uuid.UUID):
             return DeleteFileError(message=f"Unable to find storage for RC {file.tenant}")
 
         # Delete all related attributes
-        (await s.execute(delete(file_attribute_model.FileAttribute).
-                         where(file_attribute_model.FileAttribute.file_id == id)))
+        await s.execute(delete(file_attribute_model.FileAttribute).where(file_attribute_model.FileAttribute.file_id == id))
 
-        (await s.delete(file))
-        (await s.commit())
+        await s.delete(file)
+        await s.commit()
 
     # Delete file from Filesystem. The row is gone already: a file that is missing on disk counts as deleted and is
     # logged (ids only); any other error (e.g. no permission) is still reported to the client

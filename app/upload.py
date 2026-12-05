@@ -76,10 +76,7 @@ async def store_file(file: UploadFile, tenant: str, file_category: str, name: st
             .filter(tenant == file_container_model.FileContainer.tenant)
         db_file_container = (await s.execute(sql_file_container)).scalars().first()
 
-        if db_file_container is not None:
-            db_storage = db_file_container.storage
-        else:
-            db_storage = None
+        db_storage = db_file_container.storage if db_file_container is not None else None
 
         if db_storage is None:
             # One storage per tenant: reuse it for a new category, create it on the first upload
