@@ -1,5 +1,6 @@
 # The single-file queries (file, contract, invoice) and the addFile result through the real application.
 
+import logging
 import uuid
 
 from tests.conftest import PDF, add_file, auth, gql, new_tenant, upload
@@ -31,7 +32,21 @@ def test_contract_and_invoice_return_a_file_of_their_category_only(client):
 
         assert r.json()["data"][own] == {"id": file_id, "fileCategory": own}, r.text
         assert r.json()["data"][other] is None, r.text
-        assert [e["path"] for e in r.json()["errors"]] == [[other]], r.text
+        assert [(e["path"], e["message"]) for e in r.json()["errors"]] == [([other], "404: File not found")], r.text
+
+
+def test_an_unknown_id_is_null_with_a_404_error_logged_at_warn(client, caplog):
+    tenant = new_tenant()
+    query = "query($id: UUID!) { file(id: $id) { id } invoice(id: $id) { id } contract(id: $id) { id } }"
+
+    with caplog.at_level(logging.WARNING, logger="strawberry.execution"):
+        r = gql(client, auth([tenant]), query, {"id": str(uuid.uuid4())})
+
+    assert r.json()["data"] == {"file": None, "invoice": None, "contract": None}, r.text
+    assert {e["message"] for e in r.json()["errors"]} == {"404: File not found"}
+    records = [rec for rec in caplog.records if rec.name == "strawberry.execution"]
+    assert len(records) == 3
+    assert all(rec.levelno == logging.WARNING and rec.__dict__["error.stack_trace"] is None for rec in records)
 
 
 def test_add_file_returns_the_user_id_and_the_stored_attributes(client):

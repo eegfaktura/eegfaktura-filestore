@@ -20,7 +20,7 @@ import uuid
 
 import app.dependencies
 from app.file_metadata import allowed_media_types, allowed_file_categories
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from sqlalchemy import select, delete
 from sqlalchemy.orm import load_only, selectinload, contains_eager
 
@@ -140,7 +140,11 @@ async def get_file(info, id: uuid.UUID, category: str = ""):
         if category:
             filequery = filequery.filter(file_category_model.FileCategory.name == category)
 
-        file = (await s.execute(filequery)).scalars().unique().one()
+        file = (await s.execute(filequery)).scalars().unique().one_or_none()
+
+    if file is None:
+        # an expected error: null with an entry in errors, logged at warn without a stack trace
+        raise HTTPException(status_code=404, detail="File not found")
 
     info.context["claims"].assert_tenant(file.tenant)
 
