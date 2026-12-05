@@ -68,8 +68,8 @@ def move_file(file_source_name: str, file_target_name: str):
 
 
 def check_tmp_dir():
-    if not os.path.isdir(settings.FILESTORE_TEMP_DIR):
-        os.mkdir(settings.FILESTORE_TEMP_DIR, mode=0o750)
+    """Create the directory of the uploads in progress (and the storage's base directory above it) when missing."""
+    os.makedirs(settings.FILESTORE_TEMP_DIR, mode=0o750, exist_ok=True)
 
 
 def get_absolute_url(url: str, request: Request):

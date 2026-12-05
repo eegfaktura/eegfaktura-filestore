@@ -30,6 +30,7 @@ from app import health
 from app.access_log import AccessLogMiddleware, GraphQLOperationName
 from app.logging_config import error_type
 from app.config import settings
+from app.dependencies import check_tmp_dir
 
 _graphql_logger = logging.getLogger("strawberry.execution")
 
@@ -54,6 +55,8 @@ schema = Schema(query=Query, mutation=Mutation, config=StrawberryConfig(auto_cam
 
 
 def create_app():
+    # here and not under __main__ of main.py: also when uvicorn imports "main:application" itself
+    check_tmp_dir()
     app = FastAPI()
     graphql_app = GraphQLRouter(
         schema,

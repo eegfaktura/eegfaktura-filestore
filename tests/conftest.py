@@ -29,7 +29,6 @@ with open(_pub_key_file, "wb") as f:
 
 os.environ["JWT_KEY_FILE"] = _pub_key_file
 os.environ["FILESTORE_LOCAL_BASE_DIR"] = os.path.join(_tmp, "data")
-os.makedirs(os.path.join(_tmp, "data", "tmp"))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
