@@ -30,9 +30,7 @@ this changelog highlights the changes relevant for overview and operations.
 - **Code quality, no change for clients** (261205-mm1-1, -5, -6, -9, -10, -11, -12, -13, -14, -15): one upload
   function for REST and GraphQL; uploads are copied to disk in chunks instead of being read into memory whole; every
   setting is read by pydantic only, so an empty value (e.g. `HTTP_PORT=""`) means the default instead of stopping the
-  start, and the key file is read from `JWT_KEY_FILE` or, as before, `JWT_PUBLIC_KEY_FILE`; `GRAPHIQL_ENABLED` is on
-  only for `true` in any case (before, pydantic also took `1`/`yes`/`on` and stopped the start on any other value;
-  `true`/`false`, as the deployments set it, are unchanged); simpler session helper;
+  start, and the key file is read from `JWT_KEY_FILE` or, as before, `JWT_PUBLIC_KEY_FILE`; simpler session helper;
   `assert_tenant` returns the checked stem; unused model helpers, a type annotation and the typo in the name of the
   `GET /filestore/` handler fixed (its OpenAPI operationId follows); the local `docker-compose.yml` starts as the
   README describes (development key mounted, `JWT_KEY_FILE` set, broken `POSTGRES_INITDB_ARGS` line removed);
