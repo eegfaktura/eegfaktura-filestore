@@ -37,6 +37,12 @@ Docker / compose:
 docker compose up     # entrypoint runs DB migrations first
 ```
 
+The local `docker-compose.yml` starts PostgreSQL (port 5432, database and user `eegfaktura`, schema `filestore`
+created by `postgresql/init-filestore-db.sh`) and the filestore on port 5000. The image contains no JWT key: the
+compose file mounts the repository's development key `jwt_pub_key.pem` and points `JWT_KEY_FILE` to it, so only
+tokens of the matching development realm are accepted. Files go to `./eegfaktura-filestore-data` (ignored by git).
+On Windows, check out with LF line endings (`entrypoint.sh` fails with CRLF).
+
 ## Configuration
 
 Environment variables (names only — never commit secret values; a variable set but empty means its default):
