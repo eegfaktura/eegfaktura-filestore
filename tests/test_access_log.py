@@ -369,8 +369,9 @@ def test_graphql_application_line_has_request_and_tenant(client, request_lines):
     assert line["tenant.id"] == tenant
 
 
-def test_graphql_error_line_after_a_passed_check_has_request_and_tenant(client, request_lines):
+def test_graphql_error_line_after_a_passed_check_has_request_and_tenant(client, request_lines, no_name_limits):
     tenant, _ = _uploaded(client)
+    # the extension fails at the commit (length checks lifted): an unexpected error
 
     r = add_file(client, tenant, filename="x." + "p" * 600)
     assert r.json()["errors"][0]["path"] == ["addFile"]

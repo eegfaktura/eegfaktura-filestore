@@ -29,7 +29,7 @@ from app.auth import Claims, get_claims, base_tenant
 from app.config import settings
 from app.dependencies import get_file_download_metadata, get_file_download_uri
 from app.file_metadata import allowed_media_types
-from app.upload import store_file
+from app.upload import file_name_error, name_error, store_file
 
 from app.rest.models.default import ErrorMessage
 from app.rest.models.file_model import FileCategoryEnum, FileUploadResponse
@@ -148,6 +148,10 @@ async def add_user_file(file: UploadFile, file_category: FileCategoryEnum, tenan
             raise HTTPException(status_code=400, detail="Invalid content_type")
 
         name = os.path.splitext(file.filename)[0]
+        # checked before anything is written (the database would refuse it at the commit)
+        error = name_error(name) or file_name_error(file.filename)
+        if error:
+            raise HTTPException(status_code=400, detail=error)
 
         db_file, _ = await store_file(file, tenant, file_category, name, user_id)
 

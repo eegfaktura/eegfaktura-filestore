@@ -32,7 +32,7 @@ from app.dependencies import get_absolute_url
 from app.graphql.scalars.attribute_scalar import AttributeInput
 from app.models import file_container_model, file_category_model, file_model, file_attribute_model, storage_model
 from app.graphql.scalars.file_scalar import File, AddFile, AddFileError, DeleteFile, DeleteFileError
-from app.upload import store_file
+from app.upload import file_name_error, name_error, store_file
 
 logger = logging.getLogger(__name__)
 
@@ -163,11 +163,12 @@ async def add_file(info, file: UploadFile, name: str, file_category: str, tenant
         if file_category not in allowed_file_categories:
             return AddFileError(message="Invalid file category")
 
-        # Do not allow to override default attributes, and only attributes the table takes (key unique
-        # per file, up to 128 characters, a value up to 512); checked before anything is written (the
-        # upload would otherwise leave its temporary file behind)
-        if name is not None and len(name) > 128:
-            return AddFileError(message="Invalid name: up to 128 characters")
+        # Do not allow to override default attributes, and only names and attributes the tables take (key
+        # unique per file, up to 128 characters, a value up to 512); checked before anything is written
+        # (the upload would otherwise leave its temporary file behind)
+        error = (name is not None and name_error(name)) or file_name_error(file.filename)
+        if error:
+            return AddFileError(message=error)
         keys = set()
         for attribute in attributes or []:
             if attribute.key in (['orig_file_name', 'file_extension', 'media_type', 'file_bytes']):

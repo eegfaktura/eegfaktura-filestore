@@ -29,6 +29,26 @@ from app.db.session import get_session
 from app.dependencies import upload_file, move_file, discard_files
 from app.models import file_category_model, file_container_model, storage_model, file_model, file_attribute_model
 
+# The columns the names of an upload go to: files.name, and file_attributes.value for the file name's
+# stem (orig_file_name) and extension (file_extension)
+NAME_MAX_LENGTH = 128
+ATTRIBUTE_VALUE_MAX_LENGTH = 512
+
+
+def name_error(name: str) -> Optional[str]:
+    """Why the name does not fit files.name, or None."""
+    if len(name) > NAME_MAX_LENGTH:
+        return f"Invalid name: up to {NAME_MAX_LENGTH} characters"
+    return None
+
+
+def file_name_error(file_name: str) -> Optional[str]:
+    """Why the stem or the extension of an uploaded file's name does not fit its attribute row, or None."""
+    stem, extension = os.path.splitext(file_name)
+    if len(stem) > ATTRIBUTE_VALUE_MAX_LENGTH or len(extension[1:]) > ATTRIBUTE_VALUE_MAX_LENGTH:
+        return f"Invalid file name: name and extension up to {ATTRIBUTE_VALUE_MAX_LENGTH} characters each"
+    return None
+
 
 async def store_file(file: UploadFile, tenant: str, file_category: str, name: str,
                      user_id: Optional[uuid.UUID],
