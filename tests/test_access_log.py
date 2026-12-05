@@ -18,6 +18,7 @@
 # The access line through the real application: route template, status, tenant and client from the
 # token check, request and trace ids — and nothing about the person (no user tracking).
 
+import contextlib
 import io
 import json
 import logging
@@ -44,12 +45,14 @@ TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 SPAN_ID = "00f067aa0ba902b7"
 
 
-@pytest.fixture
-def access_lines():
+@contextlib.contextmanager
+def _captured(logger_name=None):
+    """Yields a function returning the JSON lines the logger (None: the root logger) wrote inside the block, from
+    info up; afterwards the logger's handlers and level are as before."""
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
     handler.setFormatter(JsonFormatter())
-    logger = logging.getLogger("app.access")
+    logger = logging.getLogger(logger_name)
     old_level = logger.level
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
@@ -58,6 +61,12 @@ def access_lines():
     finally:
         logger.removeHandler(handler)
         logger.setLevel(old_level)
+
+
+@pytest.fixture
+def access_lines():
+    with _captured("app.access") as lines:
+        yield lines
 
 
 def _personal_headers(tenants, **claims):
@@ -131,12 +140,12 @@ def test_a_request_without_token_is_logged_as_refused_without_tenant(client, acc
     assert len(line["request.id"]) == 32  # generated
 
 
-def test_only_kube_probe_requests_are_kept_out_of_the_access_log(client, access_lines, monkeypatch):
+def test_only_kube_probe_requests_are_kept_out_of_the_access_log(client, access_lines, monkeypatch,
+                                                                fresh_readiness_state):
     async def refused(**kwargs):
         raise ConnectionRefusedError()
 
     monkeypatch.setattr(app.health, "asyncpg", SimpleNamespace(connect=refused))
-    monkeypatch.setattr(app.health, "_last_result", None)
     client.get("/readyz", headers={"User-Agent": "kube-probe/1.31"})
     client.get("/healthz", headers={"User-Agent": "kube-probe/1.31"})
     monkeypatch.setattr(app.health, "_last_result", None)
@@ -290,21 +299,14 @@ def test_the_tenant_id_rule(checked, logged):
 
 
 def test_graphql_errors_are_logged_without_query_text_or_values(client):
-    stream = io.StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.setFormatter(JsonFormatter())
-    logger = logging.getLogger("strawberry.execution")
-    logger.addHandler(handler)
     user_id = str(uuid.uuid4())
-    try:
+    with _captured("strawberry.execution") as lines:
         _, headers = _personal_headers([new_tenant()])
         query = '{ invoices(tenant: "%s", userId: "%s") { id } }' % (new_tenant(), user_id)
         r = client.post("/graphql", headers=headers, json={"query": query})
         assert r.status_code == 200 and "Tenant not allowed" in r.text
-    finally:
-        logger.removeHandler(handler)
-    raw = stream.getvalue()
-    (line,) = [json.loads(x) for x in raw.splitlines()]
+    (line,) = lines()
+    raw = json.dumps(line)
     assert line["log.level"] == "warn"
     assert line["error.type"] == "fastapi.exceptions.HTTPException"
     assert line["graphql.error.path"] == "invoices"
@@ -315,22 +317,8 @@ def test_graphql_errors_are_logged_without_query_text_or_values(client):
 
 @pytest.fixture
 def request_lines():
-    stream = io.StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.setFormatter(JsonFormatter())
-    root = logging.getLogger()
-    old_level = root.level
-    root.addHandler(handler)
-    root.setLevel(logging.INFO)
-
-    def lines(logger):
-        return [d for d in map(json.loads, stream.getvalue().splitlines()) if d["log.logger"] == logger]
-
-    try:
-        yield lines
-    finally:
-        root.removeHandler(handler)
-        root.setLevel(old_level)
+    with _captured() as lines:
+        yield lambda logger: [d for d in lines() if d["log.logger"] == logger]
 
 
 def _uploaded(client):

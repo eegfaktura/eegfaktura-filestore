@@ -90,6 +90,15 @@ def stored_file(file_id):
 
 
 @pytest.fixture
+def fresh_readiness_state(monkeypatch):
+    # No readiness result of an earlier test may be reused (results younger than 1 s are shared).
+    import app.health
+    monkeypatch.setattr(app.health, "_last_result", None)
+    monkeypatch.setattr(app.health, "_running", None)
+    monkeypatch.setattr(app.health, "_last_saturation_warning", None)
+
+
+@pytest.fixture
 def no_name_limits(monkeypatch):
     # The upload's own length checks lifted: an over-long name then fails where it did before the checks,
     # at the commit, with the database's own error (string_data_right_truncation) — the way to provoke a
