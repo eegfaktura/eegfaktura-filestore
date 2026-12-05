@@ -59,3 +59,10 @@ def test_set_values_win_over_the_derived_defaults(env):
 ])
 def test_the_key_file_is_read_from_either_name(env, values, expected):
     assert env(**values).JWT_PUBLIC_KEY_FILE == expected
+
+
+def test_graphiql_is_on_for_true_and_off_for_false_or_unset(env):
+    # as on main: a plain pydantic bool, off by default
+    assert env().GRAPHIQL_ENABLED is False
+    assert env(GRAPHIQL_ENABLED="true").GRAPHIQL_ENABLED is True
+    assert env(GRAPHIQL_ENABLED="false").GRAPHIQL_ENABLED is False
