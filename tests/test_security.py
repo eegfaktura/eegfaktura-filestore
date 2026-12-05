@@ -1,12 +1,15 @@
 # Security basics of the REST and GraphQL endpoints: token required, tenant isolation, fixed file
 # categories, and an upload/download round trip for the own tenant.
 
+import base64
+import hashlib
+import hmac
+import json
 import os
 import time
 import uuid
 
 import jwt
-from jwt.utils import force_bytes
 
 import app.auth
 from app.config import settings
@@ -39,14 +42,19 @@ def test_expired_token_is_401(client):
     assert r.status_code == 401
 
 
-def test_hs256_token_signed_with_the_public_key_is_401(client, monkeypatch):
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def test_hs256_token_signed_with_the_public_key_is_401(client):
     # Algorithm confusion: an HS256 token whose HMAC secret is the RS256 public key would validate
     # if HS256 were in the accepted algorithms. PyJWT itself refuses a PEM key as an HMAC secret,
-    # which would hide that; the test switches this guard off, so only the algorithms list of
-    # app.auth.get_claims keeps the token out.
-    monkeypatch.setattr(jwt.algorithms.HMACAlgorithm, "prepare_key", lambda self, key: force_bytes(key))
-    token = jwt.encode({"tenant": ["RC100000"], "aud": "account", "exp": int(time.time()) + 300},
-                       app.auth._PUBLIC_KEY, algorithm="HS256")
+    # which would hide that; the token is therefore signed here by hand (no PyJWT internals patched),
+    # so only the algorithms list of app.auth.get_claims keeps it out.
+    header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    payload = _b64url(json.dumps({"tenant": ["RC100000"], "aud": "account", "exp": int(time.time()) + 300}).encode())
+    signature = hmac.new(app.auth._PUBLIC_KEY.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
+    token = f"{header}.{payload}.{_b64url(signature)}"
     r = client.get(f"/filestore/{uuid.uuid4()}", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401
 
