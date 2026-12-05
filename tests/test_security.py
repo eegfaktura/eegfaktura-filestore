@@ -1,7 +1,6 @@
 # Security basics of the REST and GraphQL endpoints: token required, tenant isolation, fixed file
 # categories, and an upload/download round trip for the own tenant.
 
-import json
 import os
 import time
 import uuid
@@ -11,7 +10,7 @@ from jwt.utils import force_bytes
 
 import app.auth
 from app.config import settings
-from tests.conftest import PDF, _private_key, auth, gql, make_token, new_tenant, stored_file, upload
+from tests.conftest import ADD_FILE, PDF, _private_key, add_file, auth, gql, make_token, new_tenant, stored_file, upload
 
 
 # --- no or invalid token -------------------------------------------------------------------------
@@ -178,16 +177,9 @@ def test_rest_upload_with_unknown_category_is_rejected(client):
 
 def test_graphql_upload_with_unknown_category_is_rejected(client):
     tenant = new_tenant()
-    query = ("mutation($file: Upload!, $t: String!, $c: String!) {"
-             " addFile(file: $file, name: \"x\", fileCategory: $c, tenant: $t) {"
-             " __typename ... on AddFileError { message } } }")
-    operations = {"query": query, "variables": {"file": None, "t": tenant, "c": "other"}}
-    r = client.post(
-        "/graphql",
-        headers=auth([tenant]),
-        data={"operations": json.dumps(operations), "map": json.dumps({"0": ["variables.file"]})},
-        files={"0": ("x.pdf", PDF, "application/pdf")},
-    )
+    query = ADD_FILE.replace('fileCategory: "contract"', 'fileCategory: "other"')
+    assert query != ADD_FILE
+    r = add_file(client, tenant, query=query)
     assert r.status_code == 200, r.text
     assert r.json()["data"]["addFile"] == {"__typename": "AddFileError", "message": "Invalid file category"}
 
@@ -203,18 +195,7 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
     rows_before = gql(client, auth([tenant]), list_query, {"t": tenant}).json()["data"]["files"]
     tmp_before = set(os.listdir(settings.FILESTORE_TEMP_DIR))
 
-    query = ("mutation($file: Upload!, $t: String!, $a: [AttributeInput!]) {"
-             " addFile(file: $file, name: \"x\", fileCategory: \"contract\", tenant: $t, attributes: $a) {"
-             " __typename ... on AddFileError { message } } }")
-    variables = {"file": None, "t": tenant,
-                 "a": [{"key": "member", "value": "1"}, {"key": "media_type", "value": "text/plain"}]}
-    r = client.post(
-        "/graphql",
-        headers=auth([tenant]),
-        data={"operations": json.dumps({"query": query, "variables": variables}),
-              "map": json.dumps({"0": ["variables.file"]})},
-        files={"0": ("x.pdf", PDF, "application/pdf")},
-    )
+    r = add_file(client, tenant, [{"key": "member", "value": "1"}, {"key": "media_type", "value": "text/plain"}])
     assert r.status_code == 200, r.text
     assert r.json()["data"]["addFile"] == {"__typename": "AddFileError",
                                            "message": "Forbidden Attribute \"media_type\""}
