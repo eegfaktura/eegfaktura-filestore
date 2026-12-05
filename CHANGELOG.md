@@ -37,8 +37,8 @@ this changelog highlights the changes relevant for overview and operations.
   tests share their helpers and no longer patch PyJWT internals.
 - **Code quality, no change for clients** (full review 2026-12, 261205-mm4-1, -2, -3, -5, -8, -9, -10, -11): the
   temporary upload directory is created when the application is created, so also under `uvicorn main:application`
-  (before only under `python main.py`; a missing storage base directory is now created too instead of stopping the
-  start); one query for "file with container, category and attributes" (REST download, GraphQL queries,
+  (before only under `python main.py`; a lifespan startup hook, so a bare `import main` does not touch the disk);
+  one query for "file with container, category and attributes" (REST download, GraphQL queries,
   `deleteFile`; the unreachable "no storage" branch of `deleteFile` is gone); column sizes of the file name and the
   attribute rows are defined in the models, the reserved attribute keys once; `DB_PORT`, `HTTP_PROTOCOL`,
   `HTTP_FILE_DL_ENDPOINT` are no longer repeated in the Dockerfile and `docker-compose.yml` (same values as the code

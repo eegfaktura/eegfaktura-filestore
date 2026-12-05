@@ -17,6 +17,7 @@
 
 import logging
 import traceback
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 import strawberry
@@ -54,10 +55,16 @@ schema = Schema(query=Query, mutation=Mutation, config=StrawberryConfig(auto_cam
                 extensions=[GraphQLOperationName])
 
 
-def create_app():
-    # here and not under __main__ of main.py: also when uvicorn imports "main:application" itself
+@asynccontextmanager
+async def lifespan(app):
+    # At startup, not at import (a bare "import main" must not touch the disk) and not under __main__ of
+    # main.py: also when uvicorn imports "main:application" itself.
     check_tmp_dir()
-    app = FastAPI()
+    yield
+
+
+def create_app():
+    app = FastAPI(lifespan=lifespan)
     graphql_app = GraphQLRouter(
         schema,
         context_getter=gql_context,
