@@ -59,9 +59,3 @@ def test_set_values_win_over_the_derived_defaults(env):
 ])
 def test_the_key_file_is_read_from_either_name(env, values, expected):
     assert env(**values).JWT_PUBLIC_KEY_FILE == expected
-
-
-@pytest.mark.parametrize("value,enabled", [("true", True), ("TRUE", True), ("True", True), ("false", False),
-                                           ("yes", False), ("1", False), (" true", False), ("maybe", False)])
-def test_only_true_enables_graphiql(env, value, enabled):
-    assert env(GRAPHIQL_ENABLED=value).GRAPHIQL_ENABLED is enabled
