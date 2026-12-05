@@ -10,6 +10,7 @@ import time
 import uuid
 
 import jwt
+import pytest
 import sqlalchemy
 
 import app.auth
@@ -239,10 +240,16 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
     assert set(os.listdir(settings.FILESTORE_TEMP_DIR)) == tmp_before
 
 
-def test_assert_tenant_returns_the_stem_in_the_given_case():
-    # the stem is what files are stored under; its case is kept as given (the check itself ignores case)
-    claims = app.auth.Claims(tenant=["GC123456-001"])
-    assert claims.assert_tenant("gc123456-002") == "gc123456"
-    assert claims.assert_tenant("GC123456") == "GC123456"
-    superuser = app.auth.Claims(tenant=[], realm_access={"roles": ["superuser"]})
-    assert superuser.assert_tenant("Rc100100-003") == "Rc100100"
+@pytest.mark.xfail(strict=True, reason="known error, tracking filestore 261205-mm2")
+def test_a_tenant_in_any_case_is_one_storage(client):
+    # Tenants compare case-insensitively (CLAUDE.md). Today the upload stores the stem in the caller's case and the
+    # lookups compare case-sensitively, so "rc…" and "RC…" get two storages and each listing shows only its own
+    # files. A fix needs a data migration for existing storages; until then this test states the expectation.
+    tenant = new_tenant()
+    lower = upload(client, tenant.lower(), auth([tenant])).json()["id"]
+    upper = upload(client, tenant, auth([tenant])).json()["id"]
+
+    assert os.path.dirname(os.path.dirname(stored_file(lower))) == os.path.dirname(os.path.dirname(stored_file(upper)))
+    for name in (tenant, tenant.lower()):
+        r = gql(client, auth([tenant]), "query($t: String!) { files(tenant: $t) { id } }", {"t": name})
+        assert {f["id"] for f in r.json()["data"]["files"]} == {lower, upper}
