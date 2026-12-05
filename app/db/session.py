@@ -41,9 +41,6 @@ async_session = sessionmaker(
 
 @asynccontextmanager
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
+    # A writer commits itself; leaving the block closes the session, which rolls back what is not committed
     async with async_session() as session:
-        async with session.begin():
-            try:
-                yield session
-            finally:
-                await session.close()
+        yield session
