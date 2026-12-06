@@ -12,6 +12,7 @@ this changelog highlights the changes relevant for overview and operations.
 - **No unauthenticated API documentation endpoints**: `/docs`, `/redoc` and `/openapi.json` (FastAPI's own, served
   without a token) are no longer served; they answer 404. The CI start check asks `/healthz` instead of
   `/openapi.json`. Release note: anyone who used /docs locally reads the schema from the code.
+- security relevant — image contents reduced (tracking filestore 261205-mm5)
 
 ### Changed
 - Dependabot (Docker base images): no more major updates (legacy system, replaced by v3 in the medium term; majors
@@ -63,9 +64,6 @@ this changelog highlights the changes relevant for overview and operations.
 ### Removed
 - **GraphQL mutation `readFile`** (261205-mm1-8): a debug leftover that read an uploaded file and returned its name and
   content type; no component calls it.
-
-### Security
-- security relevant — image contents reduced (tracking filestore 261205-mm5)
 
 ## [1.2.0] – 2026-11-06
 
