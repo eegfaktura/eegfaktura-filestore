@@ -2,7 +2,7 @@
 #   unit — every module byte-compiles and the application imports;
 #   full — the Alembic migrations run against a real PostgreSQL, `alembic check` finds no difference
 #          between the models and the migrated schema, the tests (tests/, pytest) pass against that
-#          database, and the application starts and serves its OpenAPI document.
+#          database, and the application starts and answers /healthz.
 # "Lint" runs ruff with the rules in ruff.toml (real bugs only, no style rules).
 # "Requirements pinned" checks that requirements.txt pins every dependency, the transitive ones
 # included. The test jobs install as the Dockerfile does.
@@ -142,7 +142,7 @@ jobs:
           python main.py > "$RUNNER_TEMP/results/filestore.log" 2>&1 &
           pid=$!
           for i in $(seq 1 30); do
-            if curl -fs "http://localhost:${HTTP_PORT}/openapi.json" > /dev/null; then
+            if curl -fs "http://localhost:${HTTP_PORT}/healthz" > /dev/null; then
               echo "up after ${i}s"; kill "$pid"; exit 0
             fi
             sleep 1

@@ -64,7 +64,8 @@ async def lifespan(app):
 
 
 def create_app():
-    app = FastAPI(lifespan=lifespan)
+    # No /docs, /redoc, /openapi.json: they would answer without a token.
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     graphql_app = GraphQLRouter(
         schema,
         context_getter=gql_context,

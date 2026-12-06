@@ -8,6 +8,11 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+### Security
+- **No unauthenticated API documentation endpoints**: `/docs`, `/redoc` and `/openapi.json` (FastAPI's own, served
+  without a token) are no longer served; they answer 404. The CI start check asks `/healthz` instead of
+  `/openapi.json`. Release note: anyone who used /docs locally reads the schema from the code.
+
 ### Changed
 - Dependabot (Docker base images): no more major updates (legacy system, replaced by v3 in the medium term; majors
   only for security reasons, decision 23.10.2026), patch and minor updates come in one weekly grouped PR, new versions
