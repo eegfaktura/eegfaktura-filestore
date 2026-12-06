@@ -62,6 +62,12 @@ this changelog highlights the changes relevant for overview and operations.
 - **Download of a file without `media_type`** (pre-existing, found in the review of 261205-mm1-3): a file row with a
   file extension but no `media_type` attribute answered `500` (KeyError); it now answers `404` like a file whose
   extension is missing.
+- **A tenant is one storage in any spelling** (pre-existing, tracking filestore 261205-mm2): `assert_tenant` checked the
+  tenant case-insensitively but returned the stem in the caller's spelling; uploads stored it so while queries compared
+  it exactly. An upload as `rc100100` was not found by `files(tenant: "RC100100")`, and the next upload as `RC100100`
+  created a second storage. The stem is now always upper case, on store and on search (REST and GraphQL). Existing data
+  is already upper case (checked in production 06.12.2026: no storages differing only in case, no row not in upper case
+  in `storages`, `file_containers` and `files`), so no data migration is needed.
 
 ### Removed
 - **GraphQL mutation `readFile`** (261205-mm1-8): a debug leftover that read an uploaded file and returned its name and

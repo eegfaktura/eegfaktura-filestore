@@ -15,7 +15,7 @@ import sqlalchemy
 
 import app.auth
 from app.config import settings
-from tests.conftest import ADD_FILE, LIST_FILES, PDF, _private_key, add_file, auth, gql, make_token, new_tenant, stored_file, upload
+from tests.conftest import ADD_FILE, LIST_FILES, PDF, _private_key, add_file, auth, gql, make_token, new_tenant, stored_file, upload, uploaded
 
 
 # --- no or invalid token -------------------------------------------------------------------------
@@ -235,11 +235,10 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
     assert set(os.listdir(settings.FILESTORE_TEMP_DIR)) == tmp_before
 
 
-@pytest.mark.xfail(strict=True, reason="known error, tracking filestore 261205-mm2")
 def test_a_tenant_in_any_case_is_one_storage(client):
     # Tenants compare case-insensitively (CLAUDE.md). Today the upload stores the stem in the caller's case and the
-    # lookups compare case-sensitively, so "rc…" and "RC…" get two storages and each listing shows only its own
-    # files. A fix needs a data migration for existing storages; until then this test states the expectation.
+    # lookups compare case-sensitively, so "rc…" and "RC…" got two storages and each listing showed only its own
+    # files (known error 261205-mm2, fixed: the stem is stored and searched in upper case).
     tenant = new_tenant()
     lower = upload(client, tenant.lower(), auth([tenant])).json()["id"]
     upper = upload(client, tenant, auth([tenant])).json()["id"]
@@ -248,6 +247,33 @@ def test_a_tenant_in_any_case_is_one_storage(client):
     for name in (tenant, tenant.lower()):
         r = gql(client, auth([tenant]), LIST_FILES, {"t": name})
         assert {f["id"] for f in r.json()["data"]["files"]} == {lower, upper}
+
+
+def test_a_lower_case_upload_is_found_by_an_upper_case_query_in_one_storage(client):
+    tenant = new_tenant()
+    lower = upload(client, tenant.lower(), auth([tenant])).json()["id"]
+
+    r = gql(client, auth([tenant]), LIST_FILES, {"t": tenant})
+    assert [f["id"] for f in r.json()["data"]["files"]] == [lower]
+
+    upper = upload(client, tenant, auth([tenant])).json()["id"]
+    engine = sqlalchemy.create_engine(settings.DB_DSN)
+    try:
+        with engine.connect() as connection:
+            storages = connection.execute(
+                sqlalchemy.text("SELECT tenant FROM filestore.storages WHERE upper(tenant) = :t"),
+                {"t": tenant}).scalars().all()
+    finally:
+        engine.dispose()
+    assert storages == [tenant]  # one storage, stored in upper case
+    assert {f["id"] for f in gql(client, auth([tenant]), LIST_FILES, {"t": tenant}).json()["data"]["files"]}         == {lower, upper}
+
+
+def test_a_lower_case_query_finds_upper_case_data(client):
+    tenant, file_id = uploaded(client)
+
+    r = gql(client, auth([tenant]), LIST_FILES, {"t": tenant.lower()})
+    assert [f["id"] for f in r.json()["data"]["files"]] == [file_id]
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
