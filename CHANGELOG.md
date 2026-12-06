@@ -65,9 +65,12 @@ this changelog highlights the changes relevant for overview and operations.
 - **A tenant is one storage in any spelling** (pre-existing, tracking filestore 261205-mm2): `assert_tenant` checked the
   tenant case-insensitively but returned the stem in the caller's spelling; uploads stored it so while queries compared
   it exactly. An upload as `rc100100` was not found by `files(tenant: "RC100100")`, and the next upload as `RC100100`
-  created a second storage. The stem is now always upper case, on store and on search (REST and GraphQL). Existing data
-  is already upper case (checked in production 06.12.2026: no storages differing only in case, no row not in upper case
-  in `storages`, `file_containers` and `files`), so no data migration is needed.
+  created a second storage. The stem is now always upper case, on store and on search (REST and GraphQL). Rows written
+  earlier in another spelling would no longer be found, so a data-only Alembic migration (`7b3d9a41c8e2`, no schema
+  change) sets `tenant` to upper case in `storages`, `file_containers` and `files` (only rows that are not upper case;
+  idempotent; the columns are VARCHAR(8), `upper()` does not lengthen ASCII ids). Production has 0 affected rows
+  (checked 06.12.2026); it protects pilot, dev and self-hosted installations. Two storages that differ only in case are
+  not merged: they stay two rows, their files stay reachable by id. The downgrade does nothing.
 
 ### Removed
 - **GraphQL mutation `readFile`** (261205-mm1-8): a debug leftover that read an uploaded file and returned its name and

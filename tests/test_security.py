@@ -236,27 +236,15 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
 
 
 def test_a_tenant_in_any_case_is_one_storage(client):
-    # Tenants compare case-insensitively (CLAUDE.md). Today the upload stores the stem in the caller's case and the
-    # lookups compare case-sensitively, so "rcâ€¦" and "RCâ€¦" got two storages and each listing showed only its own
-    # files (known error 261205-mm2, fixed: the stem is stored and searched in upper case).
+    # Tenants compare case-insensitively (CLAUDE.md). The stem is stored and searched in upper case, so "rc…" and
+    # "RC…" are one storage and each listing shows both files. History: they used to be two storages, each listing
+    # showing only its own files (tracking 261205-mm2).
     tenant = new_tenant()
     lower = upload(client, tenant.lower(), auth([tenant])).json()["id"]
-    upper = upload(client, tenant, auth([tenant])).json()["id"]
+    assert [f["id"] for f in gql(client, auth([tenant]), LIST_FILES, {"t": tenant}).json()["data"]["files"]] == [lower]  # an upper-case query finds the lower-case upload
 
+    upper = upload(client, tenant, auth([tenant])).json()["id"]
     assert os.path.dirname(os.path.dirname(stored_file(lower))) == os.path.dirname(os.path.dirname(stored_file(upper)))
-    for name in (tenant, tenant.lower()):
-        r = gql(client, auth([tenant]), LIST_FILES, {"t": name})
-        assert {f["id"] for f in r.json()["data"]["files"]} == {lower, upper}
-
-
-def test_a_lower_case_upload_is_found_by_an_upper_case_query_in_one_storage(client):
-    tenant = new_tenant()
-    lower = upload(client, tenant.lower(), auth([tenant])).json()["id"]
-
-    r = gql(client, auth([tenant]), LIST_FILES, {"t": tenant})
-    assert [f["id"] for f in r.json()["data"]["files"]] == [lower]
-
-    upper = upload(client, tenant, auth([tenant])).json()["id"]
     engine = sqlalchemy.create_engine(settings.DB_DSN)
     try:
         with engine.connect() as connection:
@@ -266,7 +254,9 @@ def test_a_lower_case_upload_is_found_by_an_upper_case_query_in_one_storage(clie
     finally:
         engine.dispose()
     assert storages == [tenant]  # one storage, stored in upper case
-    assert {f["id"] for f in gql(client, auth([tenant]), LIST_FILES, {"t": tenant}).json()["data"]["files"]}         == {lower, upper}
+    for name in (tenant, tenant.lower()):
+        r = gql(client, auth([tenant]), LIST_FILES, {"t": name})
+        assert {f["id"] for f in r.json()["data"]["files"]} == {lower, upper}
 
 
 def test_a_lower_case_query_finds_upper_case_data(client):
