@@ -236,8 +236,8 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
 
 
 def test_a_tenant_in_any_case_is_one_storage(client):
-    # Tenants compare case-insensitively (CLAUDE.md). The stem is stored and searched in upper case, so "rc…" and
-    # "RC…" are one storage and each listing shows both files. History: they used to be two storages, each listing
+    # Tenants compare case-insensitively (CLAUDE.md). The stem is stored and searched in upper case, so "rc..." and
+    # "RC..." are one storage and each listing shows both files. History: they used to be two storages, each listing
     # showing only its own files (tracking 261205-mm2).
     tenant = new_tenant()
     lower = upload(client, tenant.lower(), auth([tenant])).json()["id"]

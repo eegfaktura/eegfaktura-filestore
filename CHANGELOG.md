@@ -70,7 +70,7 @@ this changelog highlights the changes relevant for overview and operations.
   change) sets `tenant` to upper case in `storages`, `file_containers` and `files` (only rows that are not upper case;
   idempotent; the columns are VARCHAR(8), `upper()` does not lengthen ASCII ids). Production has 0 affected rows
   (checked 06.12.2026); it protects pilot, dev and self-hosted installations. Two storages that differ only in case are
-  not merged: they stay two rows, their files stay reachable by id. The downgrade does nothing.
+  not merged: they stay two rows, their files stay reachable by id. The downgrade does nothing. **Rollback to an image before 1.3.0:** the old image does not know the revision and its start (`alembic upgrade head`) fails; set the version back first with `alembic stamp c40127f5c680` (data-only migration, nothing else to undo).
 
 ### Removed
 - **GraphQL mutation `readFile`** (261205-mm1-8): a debug leftover that read an uploaded file and returned its name and
