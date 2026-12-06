@@ -17,18 +17,16 @@
 
 import logging
 import os.path
-import urllib
-
+import urllib.parse
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import select
-from sqlalchemy.orm import contains_eager, selectinload
 from starlette.responses import JSONResponse
 
 from app.auth import Claims, get_claims
 from app.config import settings
+from app.db.queries import select_files
 from app.db.session import get_session
 from app.dependencies import get_file_download_uri
 from app.file_metadata import allowed_media_types
@@ -68,11 +66,7 @@ async def endpoint_without_parameters(claims: Claims = Depends(get_claims)):
 )
 async def download_file(file_id: uuid.UUID, claims: Claims = Depends(get_claims)):
     async with get_session() as s:
-        file = (await s.execute(
-            select(file_model.File)
-            .join(file_model.File.file_container)
-            .options(contains_eager(file_model.File.file_container), selectinload(file_model.File.file_attributes))
-            .filter(file_model.File.id == file_id))).scalar()
+        file = (await s.execute(select_files().filter(file_model.File.id == file_id))).scalar()
 
     if file is None:
         raise HTTPException(status_code=404, detail="File not found")

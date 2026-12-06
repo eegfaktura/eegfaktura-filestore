@@ -138,7 +138,7 @@ jobs:
       - name: Application starts
         run: |
           set -euo pipefail
-          mkdir -p "$FILESTORE_LOCAL_BASE_DIR/tmp"
+          mkdir -p "$FILESTORE_LOCAL_BASE_DIR"  # the volume mount; the application creates only tmp below it
           python main.py > "$RUNNER_TEMP/results/filestore.log" 2>&1 &
           pid=$!
           for i in $(seq 1 30); do

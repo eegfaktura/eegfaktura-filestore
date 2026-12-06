@@ -29,10 +29,13 @@ from app.db.session import get_session
 from app.dependencies import upload_file, move_file, discard_files
 from app.models import file_category_model, file_container_model, storage_model, file_model, file_attribute_model
 
-# The columns the names of an upload go to: files.name, and file_attributes.value for the file name's
-# stem (orig_file_name) and extension (file_extension)
-NAME_MAX_LENGTH = 128
-ATTRIBUTE_VALUE_MAX_LENGTH = 512
+# The columns the names of an upload go to (their sizes are defined in the models): files.name, and
+# file_attributes.value for the file name's stem (orig_file_name) and extension (file_extension)
+NAME_MAX_LENGTH = file_model.File.name.type.length
+ATTRIBUTE_KEY_MAX_LENGTH = file_attribute_model.FileAttribute.key.type.length
+ATTRIBUTE_VALUE_MAX_LENGTH = file_attribute_model.FileAttribute.value.type.length
+# The attributes every upload gets (store_file); a client may not set them
+RESERVED_ATTRIBUTE_KEYS = ("orig_file_name", "file_extension", "media_type", "file_bytes")
 
 
 def name_error(name: str) -> Optional[str]:
@@ -76,10 +79,7 @@ async def store_file(file: UploadFile, tenant: str, file_category: str, name: st
             .filter(tenant == file_container_model.FileContainer.tenant)
         db_file_container = (await s.execute(sql_file_container)).scalars().first()
 
-        if db_file_container is not None:
-            db_storage = db_file_container.storage
-        else:
-            db_storage = None
+        db_storage = db_file_container.storage if db_file_container is not None else None
 
         if db_storage is None:
             # One storage per tenant: reuse it for a new category, create it on the first upload

@@ -34,7 +34,7 @@ from typing import Iterator, Optional
 
 import pytest
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from tests.conftest import REPO
 
 LOG_METHODS = {"trace", "debug", "info", "warning", "warn", "error", "exception", "critical", "fatal", "log"}
 # The common word list (eegfaktura-dev#45); a word of several parts is one entry ("apikey/api_key",

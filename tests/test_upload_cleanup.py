@@ -2,20 +2,12 @@
 # anything is written, and when the commit fails anyway, neither the stored nor the temporary file
 # remains on disk.
 
-import os
 import uuid
 
 import pytest
 from sqlalchemy.exc import DBAPIError
 
-from app.config import settings
-from tests.conftest import ADD_FILE, PDF, add_file, auth, gql, new_tenant, upload
-
-LIST_FILES = "query($t: String!) { files(tenant: $t) { id } }"
-
-
-def files_on_disk():
-    return {os.path.join(d, f) for d, _, names in os.walk(settings.FILESTORE_LOCAL_BASE_DIR) for f in names}
+from tests.conftest import ADD_FILE, PDF, add_file, auth, file_rows, files_on_disk, new_tenant, upload
 
 
 def tenant_with_one_file(client):
@@ -23,10 +15,6 @@ def tenant_with_one_file(client):
     tenant = new_tenant()
     assert upload(client, tenant, auth([tenant])).status_code == 200
     return tenant
-
-
-def file_rows(client, tenant):
-    return gql(client, auth([tenant]), LIST_FILES, {"t": tenant}).json()["data"]["files"]
 
 
 @pytest.mark.parametrize("attributes, message", [

@@ -15,7 +15,7 @@ import sqlalchemy
 
 import app.auth
 from app.config import settings
-from tests.conftest import ADD_FILE, PDF, _private_key, add_file, auth, gql, make_token, new_tenant, stored_file, upload
+from tests.conftest import ADD_FILE, LIST_FILES, PDF, _private_key, add_file, auth, gql, make_token, new_tenant, stored_file, upload
 
 
 # --- no or invalid token -------------------------------------------------------------------------
@@ -141,7 +141,7 @@ def test_download_of_other_tenants_file_is_403(client):
 
 
 def test_graphql_files_of_other_tenant_is_denied(client):
-    r = gql(client, auth([new_tenant()]), "query($t: String!) { files(tenant: $t) { id } }", {"t": new_tenant()})
+    r = gql(client, auth([new_tenant()]), LIST_FILES, {"t": new_tenant()})
     assert r.status_code == 200
     assert r.json()["errors"][0]["message"] == "403: Tenant not allowed"
 
@@ -162,44 +162,40 @@ def test_superuser_reaches_other_tenant(client):
     superuser = {"Authorization": f"Bearer {make_token([new_tenant()], realm_access={'roles': ['superuser']})}"}
 
     assert client.get(f"/filestore/{file_id}", headers=superuser).status_code == 200
-    r = gql(client, superuser, "query($t: String!) { files(tenant: $t) { id } }", {"t": owner})
+    r = gql(client, superuser, LIST_FILES, {"t": owner})
     assert r.json()["data"]["files"] == [{"id": file_id}]
     assert upload(client, owner, superuser).status_code == 200
 
 
 # --- GEA: sub-community tenants (GCxxxxxx-00n) share the files of their stem (GCxxxxxx) ----------
 
-def new_gea_stem() -> str:
-    return "GC" + str(uuid.uuid4().int)[:6]
-
-
-def test_gea_sub_community_token_reaches_stem_files(client):
-    stem = new_gea_stem()
+def test_gea_sub_community_token_reaches_stem_files(client, gea_stem):
+    stem = gea_stem
     r = upload(client, f"{stem}-003", auth([f"{stem}-003"]))  # stored under the stem
     assert r.status_code == 200, r.text
     file_id = r.json()["id"]
 
     other_sub = auth([f"{stem}-001"])
     assert client.get(f"/filestore/{file_id}", headers=other_sub).status_code == 200
-    r = gql(client, other_sub, "query($t: String!) { files(tenant: $t) { id } }", {"t": stem})
+    r = gql(client, other_sub, LIST_FILES, {"t": stem})
     assert r.json()["data"]["files"] == [{"id": file_id}]
 
 
-def test_gea_stem_token_reaches_sub_community(client):
-    stem = new_gea_stem()
+def test_gea_stem_token_reaches_sub_community(client, gea_stem):
+    stem = gea_stem
     r = upload(client, f"{stem}-002", auth([stem]))
     assert r.status_code == 200, r.text
     file_id = r.json()["id"]
 
     assert client.get(f"/filestore/{file_id}", headers=auth([stem])).status_code == 200
-    r = gql(client, auth([stem]), "query($t: String!) { files(tenant: $t) { id } }", {"t": f"{stem}-002"})
+    r = gql(client, auth([stem]), LIST_FILES, {"t": f"{stem}-002"})
     assert r.json()["data"]["files"] == [{"id": file_id}]
 
 
-def test_gea_other_stem_is_403(client):
-    stem = new_gea_stem()
+def test_gea_other_stem_is_403(client, gea_stem):
+    stem = gea_stem
     file_id = upload(client, stem, auth([stem])).json()["id"]
-    other = auth([f"{new_gea_stem()}-001"])
+    other = auth([f"GD{stem[2:]}-001"])  # another stem
     assert client.get(f"/filestore/{file_id}", headers=other).status_code == 403
     assert upload(client, f"{stem}-001", other).status_code == 403
 
@@ -227,8 +223,7 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
     # and neither a file row nor a file (stored or temporary) remains.
     tenant = new_tenant()
     upload(client, tenant, auth([tenant]))  # one regular file, so the tenant's storage and container exist
-    list_query = "query($t: String!) { files(tenant: $t) { id } }"
-    rows_before = gql(client, auth([tenant]), list_query, {"t": tenant}).json()["data"]["files"]
+    rows_before = gql(client, auth([tenant]), LIST_FILES, {"t": tenant}).json()["data"]["files"]
     tmp_before = set(os.listdir(settings.FILESTORE_TEMP_DIR))
 
     r = add_file(client, tenant, [{"key": "member", "value": "1"}, {"key": "media_type", "value": "text/plain"}])
@@ -236,7 +231,7 @@ def test_graphql_upload_with_forbidden_attribute_stores_nothing(client):
     assert r.json()["data"]["addFile"] == {"__typename": "AddFileError",
                                            "message": "Forbidden Attribute \"media_type\""}
 
-    assert gql(client, auth([tenant]), list_query, {"t": tenant}).json()["data"]["files"] == rows_before
+    assert gql(client, auth([tenant]), LIST_FILES, {"t": tenant}).json()["data"]["files"] == rows_before
     assert set(os.listdir(settings.FILESTORE_TEMP_DIR)) == tmp_before
 
 
@@ -251,5 +246,5 @@ def test_a_tenant_in_any_case_is_one_storage(client):
 
     assert os.path.dirname(os.path.dirname(stored_file(lower))) == os.path.dirname(os.path.dirname(stored_file(upper)))
     for name in (tenant, tenant.lower()):
-        r = gql(client, auth([tenant]), "query($t: String!) { files(tenant: $t) { id } }", {"t": name})
+        r = gql(client, auth([tenant]), LIST_FILES, {"t": name})
         assert {f["id"] for f in r.json()["data"]["files"]} == {lower, upper}
