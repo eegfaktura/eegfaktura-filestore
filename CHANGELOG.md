@@ -8,6 +8,8 @@ this changelog highlights the changes relevant for overview and operations.
 
 ## [Unreleased]
 
+## [1.3.0] – 2026-12-06
+
 ### Security
 - **No unauthenticated API documentation endpoints**: `/docs`, `/redoc` and `/openapi.json` (FastAPI's own, served
   without a token) are no longer served; they answer 404. The CI start check asks `/healthz` instead of
