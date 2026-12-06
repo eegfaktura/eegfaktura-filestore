@@ -248,3 +248,9 @@ def test_a_tenant_in_any_case_is_one_storage(client):
     for name in (tenant, tenant.lower()):
         r = gql(client, auth([tenant]), LIST_FILES, {"t": name})
         assert {f["id"] for f in r.json()["data"]["files"]} == {lower, upper}
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_the_fastapi_documentation_endpoints_are_not_served(client, path):
+    # They would answer without a token (no public unauthenticated endpoints besides the probes).
+    assert client.get(path).status_code == 404

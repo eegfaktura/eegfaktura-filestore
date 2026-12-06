@@ -20,7 +20,7 @@ for Austrian renewable energy communities (*Erneuerbare-Energiegemeinschaften*, 
 
 - `app/` — `app.py` (FastAPI + GraphQL/REST wiring), `auth.py` (JWT validation),
   `config.py`, `upload.py` (the one upload function of REST and GraphQL), `health.py` (`/healthz`, `/readyz`
-  probes, without a token; so are FastAPI's own `/openapi.json`, `/docs` and `/redoc`), `access_log.py` and `logging_config.py` (logging),
+  probes, without a token; FastAPI's own `/openapi.json`, `/docs` and `/redoc` are switched off), `access_log.py` and `logging_config.py` (logging),
   `models/` (Storage, FileCategory, FileContainer, File, FileAttribute),
   `graphql/`, `rest/routers/filestore.py`, `db/`
 - Entry point: `main.py` (uvicorn on `:5000`); `entrypoint.sh` runs Alembic
